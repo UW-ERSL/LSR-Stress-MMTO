@@ -54,12 +54,13 @@ def test_nothing_but_the_material_source_reaches_into_the_network():
 
 
 def test_every_source_gives_what_the_run_reads():
-    """The network, the network pinned to one material, the database's own values, its principal components and
-    the ordered SIMP interpolation each give every member of MaterialSource."""
+    """The network, the network pinned to one material, the database's own values, its principal components, the
+    ordered SIMP interpolation and discrete material optimization each give every member of MaterialSource."""
     from lsr_mmto.materials.encoder import MaterialEncoder
-    from lsr_mmto.materials.material_source import OrderedSIMPMaterials, PCAMaterials, PinnedMaterial
+    from lsr_mmto.materials.material_source import DMOMaterials, OrderedSIMPMaterials, PCAMaterials, PinnedMaterial
     members = [n for n in vars(MaterialSource) if not n.startswith("_")] + list(MaterialSource.__annotations__)
-    for source in (MaterialEncoder, PinnedMaterial, DatabaseMaterials, PCAMaterials, OrderedSIMPMaterials):
+    for source in (MaterialEncoder, PinnedMaterial, DatabaseMaterials, PCAMaterials, OrderedSIMPMaterials,
+                   DMOMaterials):
         missing = [n for n in members if not hasattr(source, n) and n not in getattr(source, "__annotations__", {})]
         assert not missing, (source.__name__, missing)
 
@@ -113,6 +114,28 @@ def test_ordered_simp_passes_through_every_material():
     z = torch.as_tensor(source.z_real, dtype=torch.float64) * 0.9
     z.requires_grad_(True)
     source.decode(z)["Yield_Strength"].sum().backward()
+    assert z.grad is not None and torch.all(torch.isfinite(z.grad)) and torch.any(z.grad != 0)
+
+
+def test_dmo_gives_each_material_at_its_corner_and_blends_as_published():
+    """Discrete material optimization gives each material of the 6-material database its own values at its own
+    corner, and a half-and-half blend of the first and last materials (A: 1, 100, 100; F: 2, 180, 300) the
+    values of Stegmann and Lund (2005, eqs. 11 and 13) and Lund (2018, eq. 16), worked out by hand: weights
+    0.5 ** 3 * (1 - 0.5 ** 3) = 0.109375 each, so E = 0.109375 * 280, density 1.5, and with the stresses' E
+    140 and q_FI = -0.4, w_FI = 0.5 / 0.8 each, Y = E / (140 * 0.625 * (1 / 100 + 1 / 300)) = 26.25; the
+    gradient of a property reaches the weights."""
+    from lsr_mmto.materials.material_source import DMOMaterials
+    source = DMOMaterials(DATABASE + ".xlsx", -0.4)
+    props = source.material_properties()
+    for name, c in source.materialAttributes.items():
+        assert np.allclose(props[name].numpy(), source.rawData[:, c["idx"]], rtol=1e-6), name
+    z = torch.full((1, 6), -0.5, dtype=torch.float64)
+    z[0, 0] = z[0, 5] = 0.0
+    z.requires_grad_(True)
+    blend = source.decode(z)
+    assert np.allclose([float(blend[k].detach()[0]) for k in ("Density", "Youngs_Modulus", "Yield_Strength")],
+                       [1.5, 30.625, 26.25], rtol=1e-6)
+    blend["Yield_Strength"].sum().backward()
     assert z.grad is not None and torch.all(torch.isfinite(z.grad)) and torch.any(z.grad != 0)
 
 

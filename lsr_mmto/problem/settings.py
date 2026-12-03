@@ -194,6 +194,10 @@ CORE_SETTINGS = [
             "Only for a project whose materials come from the ordered SIMP interpolation (set in a script): how a "
             "blend of two neighbouring materials is counted when checking failure. Smaller counts a blend as "
             "closer to failing.", "Material model", reads_latent_points=True),
+    Setting("advanced", "dmo_failure_exponent", 0.0, "DMO failure exponent",
+            "Only for a project whose materials come from discrete material optimization (set in a script): how a "
+            "blend of materials is counted when checking failure. Below 0 counts a blend as closer to failing.",
+            "Material model", reads_latent_points=True),
     # ---- Start and reported design
     Setting("advanced", "z0_init_method", "ORIGIN", "Starting latent point",
             "The material every element starts with: ORIGIN (the middle of the material map), the LIGHTEST or "

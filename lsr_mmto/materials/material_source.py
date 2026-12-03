@@ -392,15 +392,15 @@ class OrderedSIMPMaterials:
                                             torch.as_tensor(self.z_real, dtype=_DTYPE)), dim=1)
 
     def getClosestRealMaterialZValues(self, zDesign: torch.Tensor) -> np.ndarray:
-        """The coordinate of the closest database material to each of zDesign, (points, 1)."""
+        """The coordinate of the closest database material to each of zDesign, (points, latent_dim)."""
         return self.z_real[self.getClosestRealMaterialIndex(zDesign).numpy()]
 
     def getLightestMaterial(self) -> np.ndarray:
-        """The coordinate (1,) of the lightest material."""
+        """The coordinate (latent_dim,) of the lightest material."""
         return self.z_real[int(self._order[0])].copy()
 
     def getHeaviestMaterial(self) -> np.ndarray:
-        """The coordinate (1,) of the heaviest material."""
+        """The coordinate (latent_dim,) of the heaviest material."""
         return self.z_real[int(self._order[-1])].copy()
 
     def material_properties(self) -> dict[str, torch.Tensor]:
@@ -439,3 +439,77 @@ class OrderedSIMPMaterials:
                              "percent_of_range": 100.0 * abs(mapped - database) / span})
         return rows
 
+
+
+class DMOMaterials:
+    """Discrete material optimization (DMO) in place of the network: each element has one weight per database
+    material, x_c = z_c + 0.5 in [0, 1], and each material sits at its own corner (its weight 1, every other 0).
+    With p = stiffness_exponent (3), q_FI = failure_exponent and the fractions x^_c = x_c / sum_k x_k:
+        Young's modulus    E = sum_c w_c E_c, w_c = x_c ** p * prod_{j != c} (1 - x_j ** p)
+                           (Stegmann and Lund 2005, eq. 11), at least 1e-9 of the largest E
+        density            sum_c w^_c rho_c, w^_c = w_c / sum_k w_k (Stegmann and Lund 2005, eq. 13: the
+                           weights of a mass must add up to 1); any other column the same
+        yield strength     Y = E / (E_sigma * sum_c w_FI_c / Y_c), E_sigma = sum_c x^_c E_c the linear
+                           weights of the stresses, w_FI_c = x^_c / (1 + q_FI * (1 - x^_c)) those of the failure
+                           indices (Lund 2018, eq. 16 and Table 1), so that the run's failure factor, the stress
+                           of E over Y, is sum_c w_FI_c * FI_c, FI_c the stress of E_sigma over Y_c; exact when
+                           every material has the same Poisson's ratio
+    The latent origin (the usual start) is every weight 0.5: the uniform start of both papers. The bounds of a
+    run are 0 and 1 for every weight. The nearest material is the one with the largest weight. Void is not a
+    material here: the element's density x and its SIMP and stress relaxation give it. No network: what a run
+    saves of one is None."""
+
+    materialNames: list[str]
+    rawData: np.ndarray                  # the database's numbers, (materials, attributes)
+    materialAttributes: dict[str, dict[str, Any]]   # {column: {"idx", "unit"}}
+    latent_dim: int                      # the number of materials
+    z_real: np.ndarray                   # each material's corner, (materials, materials), in database order
+
+    def __init__(self, xlsx: str, failure_exponent: float = 0.0, stiffness_exponent: float = 3.0,
+                 tiny: float = 1e-12, stiffness_floor: float = 1e-9) -> None:
+        from lsr_mmto.materials.databases import database_table, density_column
+        names, attributes, units, values = database_table(xlsx)
+        self.materialNames, self.rawData = names, values
+        self.materialAttributes = {a: {"idx": j, "unit": units[j]} for j, a in enumerate(attributes)}
+        density = density_column(attributes)
+        if density is None or STIFFNESS_COLUMN not in attributes:
+            raise ValueError("DMO needs a density column and a Young's modulus column")
+        self._order = np.argsort(values[:, attributes.index(density)])   # lightest first, as database rows
+        self.latent_dim = len(names)
+        self.z_real = np.eye(self.latent_dim) - 0.5
+        self._p, self._q_fi = float(stiffness_exponent), float(failure_exponent)
+        self._tiny, self._floor = float(tiny), float(stiffness_floor)
+        self._values = {a: torch.as_tensor(values[:, j], dtype=_DTYPE) for j, a in enumerate(attributes)}
+
+    def decode(self, z: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Each point's properties, {column: (points,)}, from weights z (points, materials), inside the torch tree."""
+        x = torch.clamp(torch.as_tensor(z, dtype=_DTYPE) + 0.5, 0.0, 1.0)
+        xp = x ** self._p
+        one = torch.ones_like(xp[:, :1])
+        before = torch.cumprod(torch.cat([one, 1.0 - xp[:, :-1]], dim=1), dim=1)          # prod over j < c
+        after = torch.flip(torch.cumprod(torch.cat([one, torch.flip(1.0 - xp[:, 1:], [1])], dim=1), dim=1), [1])
+        w = xp * before * after                                                            # eq. 11
+        w_hat = w / torch.clamp(w.sum(dim=1, keepdim=True), min=self._tiny)                # eq. 13
+        x_hat = x / torch.clamp(x.sum(dim=1, keepdim=True), min=self._tiny)
+        e_c = self._values[STIFFNESS_COLUMN]
+        e = w @ e_c + self._floor * float(e_c.max())
+        out = {}
+        for name, v in self._values.items():
+            if name == STIFFNESS_COLUMN:
+                out[name] = e
+            elif name == STRENGTH_COLUMN:
+                w_fi = x_hat / (1.0 + self._q_fi * (1.0 - x_hat))
+                out[name] = e / torch.clamp((x_hat @ e_c) * (w_fi @ (1.0 / v)), min=self._tiny)
+            else:
+                out[name] = w_hat @ v
+        return out
+
+    # the same as ordered SIMP's: they read only the members above (the lightest and heaviest through _order)
+    getClosestRealMaterialIndex = OrderedSIMPMaterials.getClosestRealMaterialIndex
+    getClosestRealMaterialZValues = OrderedSIMPMaterials.getClosestRealMaterialZValues
+    getLightestMaterial = OrderedSIMPMaterials.getLightestMaterial
+    getHeaviestMaterial = OrderedSIMPMaterials.getHeaviestMaterial
+    material_properties = OrderedSIMPMaterials.material_properties
+    network_weights = OrderedSIMPMaterials.network_weights
+    errors_percent = OrderedSIMPMaterials.errors_percent
+    reconstruction = OrderedSIMPMaterials.reconstruction

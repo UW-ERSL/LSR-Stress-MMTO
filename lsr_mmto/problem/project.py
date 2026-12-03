@@ -77,7 +77,7 @@ if TYPE_CHECKING:
 DEFAULT_PHYSICS = next(iter(PHYSICS))          # a project that names no physics: the first one listed
 
 # where a run's material properties come from (Project.material_source; run_setup.material_source)
-MATERIAL_SOURCES = ("network", "one_database_material", "pca", "ordered_simp")
+MATERIAL_SOURCES = ("network", "one_database_material", "pca", "ordered_simp", "dmo")
 
 SCHEMA_VERSION = 2
 # _UPGRADES[n] turns an mmto section of version n into version n + 1. When the format
@@ -204,7 +204,9 @@ class Project:
         material of the database, pinned_material, at its database values, with no network; Single material)
         or "pca" (the database through its principal components, a linear map, in place of the network; a
         script's choice, not offered in the Materials window) or "ordered_simp" (the ordered SIMP interpolation
-        of the materials sorted by density, in place of the network; a script's choice too)
+        of the materials sorted by density, in place of the network; a script's choice too) or "dmo" (discrete
+        material optimization, one weight per database material in each element, in place of the network; a
+        script's choice too)
         Example: p.material_source = "network"
     pinned_material: one database material's name, every element that material. With "network": through
         the network (Fix every element to, in the Materials window), and None lets the optimization choose
