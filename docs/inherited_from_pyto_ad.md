@@ -78,10 +78,12 @@ The four problems, worst first:
   recorded. On the MBB beam (108k nodes, a near-binary design) the temperature took 78 iterations, against
   250 for plain CG.
 - *Found on the way:* PyTO-AD's coarse solve adds 1e-10 to the diagonal of the coarse matrix
-  (`solve/deflation.py`, `_coarse_space`). That is nothing beside structural's coarse matrix, but a
-  temperature's can be small (0.003 to 13 on the U-bracket of conductivity 3), and with it DPCG diverged; the
-  temperature's coarse solve leaves it out (`SpaceSolver._coarse_space`). Structural's is unchanged. It is not
-  the cause of P1: a binarized structural design fails with the exact coarse matrix too.
+  (`solve/deflation.py`, `_coarse_space`). That is nothing beside a coarse matrix in SI units (the airplane
+  bracket's), but a temperature's can be small (0.003 to 13 on the U-bracket of conductivity 3), and with it
+  DPCG diverged; the temperature's coarse solve leaves it out. So does structural's now (`CheckedDeflationSolver._coarse_space`,
+  for every deflation solve): the U-bracket's numbers are small too (Young's moduli 100 to 200), and on its
+  245,898-dof mesh DPCG diverged from the first iteration with the shift and matched the direct solver without
+  it. It is not the cause of P1: a binarized structural design fails with the exact coarse matrix too.
 - *Guard:* above the limit a run is refused when a physics' deflation_space leaves a field without a space
   (`run_setup.problem_solver`); every test fails if plain CG runs (`tests/conftest.py`); and
   `tests/runs/test_run_project.py::test_every_field_of_every_physics_has_a_deflation_space` checks that each
@@ -186,9 +188,9 @@ A new pin can change any part above. In that order:
 2. `tests/runs/test_regression.py` fails if the numbers moved. If they moved on purpose, store them again
    (`python tests/runs/test_regression.py --update`) and say why in the commit message.
 3. Measure again what runs (the coverage command below) and update this file where a part changed.
-4. Check the two places LSR MMTO still follows PyTO-AD's own code rather than calling it: the temperature's
-   coarse solve (`iterative_solve_check.SpaceSolver._coarse_space`, PyTO-AD's `deflation._coarse_space`
-   without its 1e-10), and structural's SIMP exponent, which goes into PyTO-AD's global because its
+4. Check the two places LSR MMTO still follows PyTO-AD's own code rather than calling it: the coarse solve of
+   every deflation solve (`iterative_solve_check.CheckedDeflationSolver._coarse_space`, PyTO-AD's
+   `deflation._coarse_space` without its 1e-10), and structural's SIMP exponent, which goes into PyTO-AD's global because its
    structural solve (`hex_structural_fea.py`, `solve`) reads only that.
 
 The measurement, in a Miniforge Prompt in this folder:
