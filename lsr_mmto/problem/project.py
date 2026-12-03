@@ -77,7 +77,7 @@ if TYPE_CHECKING:
 DEFAULT_PHYSICS = next(iter(PHYSICS))          # a project that names no physics: the first one listed
 
 # where a run's material properties come from (Project.material_source; run_setup.material_source)
-MATERIAL_SOURCES = ("network", "one_database_material")
+MATERIAL_SOURCES = ("network", "one_database_material", "pca")
 
 SCHEMA_VERSION = 2
 # _UPGRADES[n] turns an mmto section of version n into version n + 1. When the format
@@ -202,6 +202,8 @@ class Project:
     material_source: where each element's material properties come from: "network" (the material
         network, from the database; Multi material in the Materials window) or "one_database_material" (one
         material of the database, pinned_material, at its database values, with no network; Single material)
+        or "pca" (the database through its principal components, a linear map, in place of the network; a
+        script's choice, not offered in the Materials window)
         Example: p.material_source = "network"
     pinned_material: one database material's name, every element that material. With "network": through
         the network (Fix every element to, in the Materials window), and None lets the optimization choose
@@ -654,7 +656,7 @@ class Project:
 
     def single_material(self) -> bool:
         """True when every element is one material: one database material, or the network pinned to one."""
-        return self.material_source != "network" or self.pinned_material is not None
+        return self.material_source == "one_database_material" or self.pinned_material is not None
 
     def material_source_errors(self, xlsx: str) -> list[Problem]:
         """What is wrong with the material source for the database xlsx (which passes its check): a source not in

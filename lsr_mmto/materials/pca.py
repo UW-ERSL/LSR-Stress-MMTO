@@ -12,8 +12,8 @@ scikit-learn (about a second when a project opens):
     pca.n_features_in_                  X's number of columns
 
 The sign of each direction is fixed as scikit-learn fixes it: its largest entry (in size) is positive.
-Used for advice and pictures only (the recommended latent dimension, the PCA table, the 2D latent views),
-never by the optimization.
+Used for advice and pictures (the recommended latent dimension, the PCA table, the 2D latent views), and by
+the optimization only for a project whose material source is "pca" (PCAMaterials, materials/material_source.py).
 """
 import numpy as np
 

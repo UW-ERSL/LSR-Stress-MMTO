@@ -14,6 +14,9 @@ The sources:
     DatabaseMaterials   this file: each element one material of the database, at its database values, with
                         no network. Analyse uses it (optimize/solid_part_analysis.py), and so does a project of
                         one database material (Project.material_source)
+    PCAMaterials        this file: the database through a linear map, its principal components, in place of
+                        the network: z to each column's numbers inside the torch tree; a project whose
+                        material_source is "pca" (a script's choice, not offered in the window)
 
 What every source gives (MaterialSource): latent_dim, the numbers in each element's latent point (0 with no
 latent points: the design is then the densities only); decode(z); the database material nearest each latent
@@ -179,3 +182,108 @@ class DatabaseMaterials:
     def reconstruction(self) -> list[dict[str, Any]]:
         """[]: there is no network to compare with the database."""
         return []
+
+
+class PCAMaterials:
+    """The database's materials through a linear map instead of the network: each column scaled to [0, 1] as the
+    network's training scales it (databases.normalize), then its first latent_dim principal components
+    (materials/pca.py). A material's latent point is its coordinates along them (z_real). decode maps a latent
+    point back, mean + z @ components, clamped to [0, 1] (each column's range over the database, so a point
+    between the materials never decodes to, say, a negative Young's modulus) and scaled back to the column's
+    numbers, inside the torch tree, so the gradient reaches z. With latent_dim below the number of columns, the
+    materials themselves come back only as closely as the components kept describe them (reconstruction). No
+    network: what a run saves of one is None."""
+
+    materialNames: list[str]
+    rawData: np.ndarray                  # the database's numbers, (materials, attributes)
+    materialAttributes: dict[str, dict[str, Any]]   # {column: {"idx", "unit", "scaleMin", "scaleMax"}}
+    latent_dim: int
+    z_real: np.ndarray                   # each material's latent point, (materials, latent_dim)
+
+    def __init__(self, xlsx: str, latent_dim: int) -> None:
+        from lsr_mmto.materials.databases import database_table, normalize
+        from lsr_mmto.materials.pca import PCA
+        names, attributes, units, values = database_table(xlsx)
+        scaled, scale_min, scale_max = normalize(values, attributes)
+        self.materialNames, self.rawData, self.latent_dim = names, values, int(latent_dim)
+        self.materialAttributes = {a: {"idx": j, "unit": units[j], "scaleMin": scale_min[j],
+                                       "scaleMax": scale_max[j]} for j, a in enumerate(attributes)}
+        pca = PCA(n_components=self.latent_dim).fit(scaled)
+        self._scaled = scaled
+        self._mean = torch.as_tensor(pca.mean_, dtype=_DTYPE)
+        self._components = torch.as_tensor(pca.components_, dtype=_DTYPE)     # (latent_dim, attributes)
+        self.z_real = pca.transform(scaled)
+
+    def _scaled_at(self, z: torch.Tensor) -> torch.Tensor:
+        """Each point's columns scaled to [0, 1], (points, attributes): the map, then the clamp."""
+        return torch.clamp(self._mean + torch.as_tensor(z, dtype=_DTYPE) @ self._components, 0.0, 1.0)
+
+    def decode(self, z: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Each point's properties, {column: (points,)}, from latent points z (points, latent_dim): the map, the
+        clamp, then each column's numbers (normalize undone, and log10 undone for a log-scaled column)."""
+        from lsr_mmto.materials.databases import log_scaled
+        scaled = self._scaled_at(z)
+        out = {}
+        for name, a in self.materialAttributes.items():
+            column = scaled[:, a["idx"]] * (a["scaleMax"] - a["scaleMin"]) + a["scaleMin"]
+            out[name] = 10 ** column if log_scaled(name) else column
+        return out
+
+    def getClosestRealMaterialIndex(self, zDesign: torch.Tensor) -> torch.Tensor:
+        """The database row of the material whose latent point is closest to each of zDesign, (points,)."""
+        with torch.no_grad():
+            return torch.argmin(torch.cdist(torch.as_tensor(zDesign, dtype=_DTYPE),
+                                            torch.as_tensor(self.z_real, dtype=_DTYPE)), dim=1)
+
+    def getClosestRealMaterialZValues(self, zDesign: torch.Tensor) -> np.ndarray:
+        """The latent point of the closest database material to each of zDesign, (points, latent_dim)."""
+        return self.z_real[self.getClosestRealMaterialIndex(zDesign).numpy()]
+
+    def _density_extreme(self, pick: Any) -> np.ndarray:
+        """The latent point of the material the database gives the density pick (np.argmin or np.argmax) picks."""
+        from lsr_mmto.materials.databases import density_column
+        column = density_column(self.materialAttributes)
+        if column is None:
+            raise ValueError("starting from the lightest or the heaviest material needs a database column that "
+                             "measures density")
+        return self.z_real[int(pick(self.rawData[:, self.materialAttributes[column]["idx"]]))].copy()
+
+    def getLightestMaterial(self) -> np.ndarray:
+        """The latent point (latent_dim,) of the database's lowest-density material."""
+        return self._density_extreme(np.argmin)
+
+    def getHeaviestMaterial(self) -> np.ndarray:
+        """The latent point (latent_dim,) of the database's highest-density material."""
+        return self._density_extreme(np.argmax)
+
+    def material_properties(self) -> dict[str, torch.Tensor]:
+        """Each database material's properties as the map gives them: decoded at the materials' own latent points."""
+        with torch.no_grad():
+            return self.decode(torch.as_tensor(self.z_real, dtype=_DTYPE))
+
+    def network_weights(self) -> None:
+        """None: there is no network."""
+        return None
+
+    def errors_percent(self) -> dict[str, float]:
+        """{column: the largest difference over the materials between the database and the map, in % of the
+        column's range (of its log10 for a log-scaled column)}, as the network's encodingErrorsPercent."""
+        with torch.no_grad():
+            diff = np.abs(self._scaled_at(torch.as_tensor(self.z_real, dtype=_DTYPE)).numpy() - self._scaled)
+        return {name: 100.0 * float(diff[:, a["idx"]].max()) for name, a in self.materialAttributes.items()}
+
+    def reconstruction(self) -> list[dict[str, Any]]:
+        """Each material's every property as the database gives it and as the map gives it back, one dict each,
+        with the same keys as the network's (its value under "network")."""
+        with torch.no_grad():
+            z = torch.as_tensor(self.z_real, dtype=_DTYPE)
+            scaled, props = self._scaled_at(z).numpy(), self.decode(z)
+        rows = []
+        for i, material in enumerate(self.materialNames):
+            for name, a in self.materialAttributes.items():
+                database, mapped = float(self.rawData[i, a["idx"]]), float(props[name][i])
+                rows.append({"material": str(material), "property": name, "unit": a["unit"],
+                             "database": database, "network": mapped, "difference": mapped - database,
+                             "percent_of_range": 100.0 * abs(float(scaled[i, a["idx"]] - self._scaled[i, a["idx"]]))})
+        return rows
+

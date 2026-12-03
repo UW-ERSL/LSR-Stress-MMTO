@@ -160,11 +160,12 @@ def material_source(project: "Project", s: "RunSettings", vae_params: "VAEParams
     property in % ({} with no network), and saveNet resolved (None is the .nt beside the database).
 
     One database material: DatabaseMaterials, the pinned material (the database's only one when none is pinned)
-    for every element, at its database values; no network is read or trained. Otherwise the material network of the database xlsx: read when there is one and
+    for every element, at its database values; no network is read or trained. "pca": PCAMaterials, the database
+    through its first vae_params.latentDim principal components; no network either. Otherwise the material network of the database xlsx: read when there is one and
     s.use_pretrained_vae, else trained (from the seed s.vae_seed, when set) and saved; a network further off than s.network_error_warning asks
     on_network_error whether to go on (NetworkRunCancelled when it says no). With a pinned material, the
     network pinned to it (PinnedMaterial); else the network itself."""
-    from lsr_mmto.materials.material_source import DatabaseMaterials, PinnedMaterial
+    from lsr_mmto.materials.material_source import DatabaseMaterials, PCAMaterials, PinnedMaterial
     if project.material_source == "one_database_material":
         from lsr_mmto.materials.databases import database_table
         names = [str(n) for n in database_table(xlsx)[0]]
@@ -172,6 +173,12 @@ def material_source(project: "Project", s: "RunSettings", vae_params: "VAEParams
                                       names.index(str(project.pinned_material)))
         print(f"Materials: {names[int(materials.rows)]}, at its database values in every element; no network")
         return materials, torch.zeros((len(materials.materialNames), 0)), {}, saveNet
+    if project.material_source == "pca":
+        materials = PCAMaterials(xlsx, int(vae_params.latentDim))
+        print(f"Materials: through {materials.latent_dim} principal components of the database, a linear map; "
+              f"no network")
+        return (materials, torch.as_tensor(materials.z_real, dtype=torch.get_default_dtype()),
+                materials.errors_percent(), saveNet)
     matEncoder = MaterialEncoder(vae_params)
     matEncoder.readExcel(xlsx)
 
