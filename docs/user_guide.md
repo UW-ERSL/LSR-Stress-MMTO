@@ -594,6 +594,7 @@ The following table lists every setting, organized by its group in the Settings 
 | VAE | Stop at attribute error [%] | Training stops once the network reproduces every material property within this percent. |
 | VAE | KL weight | How strongly training keeps the material map compact and smooth. |
 | VAE | Max epochs | Training stops after this many passes at the latest. |
+| VAE | Training seed | Fixes the random numbers of the network's training, so training again gives the same network. Empty: different each time. |
 | Main | p-norm exponent | How closely the single stress value follows the highest stress in the part. Larger is closer, but harder to optimize. |
 | Main | Stress scale damping | How fast Failure factor (highest) follows the design. 1 follows it at once; smaller is steadier but slower. |
 | Material model | Stress relaxation exponent | How much a partly solid element's stress counts: its density to this power, times the stress of solid material. Larger counts partly solid elements less. |

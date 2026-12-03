@@ -196,6 +196,7 @@ Every setting a run takes, under its own name. A new project starts from these v
 | `maxAttributeErrorPercent` |  | from the database | Training stops once the network reproduces every material property within this percent. |
 | `klFactor` |  | from the database | How strongly training keeps the material map compact and smooth. |
 | `numEpochs` |  | from the database | Training stops after this many passes at the latest. |
+| `vae_seed` |  | None | Fixes the random numbers of the network's training, so training again gives the same network. Empty: different each time. Empty (None): different each time. |
 
 
 ## Making the part from shapes
