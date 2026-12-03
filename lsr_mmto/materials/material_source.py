@@ -17,6 +17,10 @@ The sources:
     PCAMaterials        this file: the database through a linear map, its principal components, in place of
                         the network: z to each column's numbers inside the torch tree; a project whose
                         material_source is "pca" (a script's choice, not offered in the window)
+    OrderedSIMPMaterials this file: the ordered SIMP interpolation of Zuo and Saitou (2017) with the stress
+                        interpolation of Xu et al. (2021), in place of the network: one coordinate per element
+                        along the materials sorted by density; material_source "ordered_simp" (a script's
+                        choice, not offered in the window)
 
 What every source gives (MaterialSource): latent_dim, the numbers in each element's latent point (0 with no
 latent points: the design is then the densities only); decode(z); the database material nearest each latent
@@ -285,5 +289,153 @@ class PCAMaterials:
                 rows.append({"material": str(material), "property": name, "unit": a["unit"],
                              "database": database, "network": mapped, "difference": mapped - database,
                              "percent_of_range": 100.0 * abs(float(scaled[i, a["idx"]] - self._scaled[i, a["idx"]]))})
+        return rows
+
+
+# the columns the ordered SIMP interpolation treats by their own laws; every other column but the density is
+# interpolated linearly between neighbouring materials
+STIFFNESS_COLUMN, STRENGTH_COLUMN, COST_COLUMN = "Youngs_Modulus", "Yield_Strength", "Cost"
+
+
+def _power(s: torch.Tensor, p: float, eps: float) -> torch.Tensor:
+    """s ** p for s in [0, 1], continued linearly below eps (s * eps ** (p - 1)), so the slope stays finite at
+    s = 0 for p below 1 while the value at s = 0 is still exactly 0."""
+    return torch.where(s >= eps, torch.clamp(s, min=eps) ** p, s * eps ** (p - 1.0))
+
+
+class OrderedSIMPMaterials:
+    """The ordered SIMP interpolation in place of the network: the materials sorted by density, each at its
+    normalized density rho_i = density_i / largest density (Xu et al. 2021, eq. 4; Zuo and Saitou 2017, eq. 5),
+    and each element one coordinate along them. Between neighbouring materials i and i + 1, with
+    s = (rho - rho_i) / (rho_{i+1} - rho_i):
+        Young's modulus    E = E_max * (s ** P_E * (E_{i+1} - E_i) / E_max + E_i / E_max)       (Xu, eq. 6)
+        yield strength     Y = sigma_Y * eta_E / eta_S, eta_S = s ** P_S * (S_{i+1} - S_i) + S_i,
+                           S_i = (sigma_Y / Y_i) * (E_i / E_max), sigma_Y the largest yield strength
+                           (Xu, eqs. 12 and 13), so that the run's failure factor, the stress of E over Y, is
+                           Xu's scaled stress eta_S * sigma_0 / sigma_Y, and Y_i at each material
+        density            rho * largest density, linear (both papers)
+        cost               A_C * rho ** (1 / P_E) + B_C through C_i and C_{i+1} (Zuo and Saitou, eqs. 8, 9)
+        any other column   linear in s
+    P_E is 3 (Xu, Table 2); P_S, stress_exponent, the run's setting. Below s = eps a power is continued linearly
+    (_power), so its slope stays finite just past each material while each material's own values are exact.
+    The latent coordinate is rho minus the middle of the materials' range, so the latent origin (the usual start)
+    is the middle; the bounds of a run are the lightest and the heaviest material. Void is not a material here:
+    the element's density x and its SIMP and stress relaxation give it, as in the interval from 0 to the lightest
+    material in Xu's eqs. 6 and 12 with P_E = 3 and P_S = 0.5. No network: what a run saves of one is None."""
+
+    latent_dim = 1
+    materialNames: list[str]
+    rawData: np.ndarray                  # the database's numbers, (materials, attributes)
+    materialAttributes: dict[str, dict[str, Any]]   # {column: {"idx", "unit"}}
+    z_real: np.ndarray                   # each material's coordinate, (materials, 1), in database order
+
+    def __init__(self, xlsx: str, stress_exponent: float = 0.5, stiffness_exponent: float = 3.0,
+                 eps: float = 1e-6) -> None:
+        from lsr_mmto.materials.databases import database_table, density_column
+        names, attributes, units, values = database_table(xlsx)
+        self.materialNames, self.rawData = names, values
+        self.materialAttributes = {a: {"idx": j, "unit": units[j]} for j, a in enumerate(attributes)}
+        density = density_column(attributes)
+        if density is None or STIFFNESS_COLUMN not in attributes:
+            raise ValueError("ordered SIMP needs a density column and a Young's modulus column")
+        rho_raw = values[:, attributes.index(density)]
+        if len(np.unique(rho_raw)) != len(rho_raw):
+            raise ValueError("ordered SIMP sorts the materials by density, and two have the same density")
+        self._order = np.argsort(rho_raw)                         # sorted position -> database row
+        self._density, self._rho_max = density, float(rho_raw.max())
+        self._p_e, self._p_s, self._eps = float(stiffness_exponent), float(stress_exponent), float(eps)
+        rho = rho_raw / self._rho_max
+        self._rho = torch.as_tensor(rho[self._order], dtype=_DTYPE)
+        self._mid = float(0.5 * (rho.min() + rho.max()))
+        self.z_real = (rho - self._mid).reshape(-1, 1)
+        self._sorted = {a: torch.as_tensor(values[self._order, j], dtype=_DTYPE) for j, a in enumerate(attributes)}
+        e = self._sorted[STIFFNESS_COLUMN]
+        self._e_max = float(e.max())
+        if STRENGTH_COLUMN in attributes:
+            y = self._sorted[STRENGTH_COLUMN]
+            self._sigma_y = float(y.max())
+            self._s = (self._sigma_y / y) * (e / self._e_max)
+
+    def decode(self, z: torch.Tensor) -> dict[str, torch.Tensor]:
+        """Each point's properties, {column: (points,)}, from coordinates z (points, 1), inside the torch tree."""
+        rho_s, m = self._rho, len(self._rho)
+        t = torch.clamp(torch.as_tensor(z, dtype=_DTYPE)[:, 0] + self._mid, float(rho_s[0]), float(rho_s[-1]))
+        with torch.no_grad():
+            i = torch.clamp(torch.searchsorted(rho_s, t.detach(), right=True) - 1, 0, m - 2)
+        lo, hi = rho_s[i], rho_s[i + 1]
+        s = (t - lo) / (hi - lo)
+        out = {}
+        e = self._sorted[STIFFNESS_COLUMN] / self._e_max
+        eta_e = _power(s, self._p_e, self._eps) * (e[i + 1] - e[i]) + e[i]
+        for name in self.materialAttributes:
+            v = self._sorted[name]
+            if name == self._density:
+                out[name] = t * self._rho_max
+            elif name == STIFFNESS_COLUMN:
+                out[name] = eta_e * self._e_max
+            elif name == STRENGTH_COLUMN:
+                eta_s = _power(s, self._p_s, self._eps) * (self._s[i + 1] - self._s[i]) + self._s[i]
+                out[name] = self._sigma_y * eta_e / eta_s
+            elif name == COST_COLUMN:
+                q = 1.0 / self._p_e
+                a = (v[i] - v[i + 1]) / (lo ** q - hi ** q)
+                out[name] = a * t ** q + (v[i] - a * lo ** q)
+            else:
+                out[name] = v[i] + s * (v[i + 1] - v[i])
+        out = {name: out[name] for name in self.materialAttributes}     # the database's column order
+        return out
+
+    def getClosestRealMaterialIndex(self, zDesign: torch.Tensor) -> torch.Tensor:
+        """The database row of the material whose coordinate is closest to each of zDesign, (points,)."""
+        with torch.no_grad():
+            return torch.argmin(torch.cdist(torch.as_tensor(zDesign, dtype=_DTYPE),
+                                            torch.as_tensor(self.z_real, dtype=_DTYPE)), dim=1)
+
+    def getClosestRealMaterialZValues(self, zDesign: torch.Tensor) -> np.ndarray:
+        """The coordinate of the closest database material to each of zDesign, (points, 1)."""
+        return self.z_real[self.getClosestRealMaterialIndex(zDesign).numpy()]
+
+    def getLightestMaterial(self) -> np.ndarray:
+        """The coordinate (1,) of the lightest material."""
+        return self.z_real[int(self._order[0])].copy()
+
+    def getHeaviestMaterial(self) -> np.ndarray:
+        """The coordinate (1,) of the heaviest material."""
+        return self.z_real[int(self._order[-1])].copy()
+
+    def material_properties(self) -> dict[str, torch.Tensor]:
+        """Each database material's properties as the interpolation gives them: at the materials' own coordinates."""
+        with torch.no_grad():
+            return self.decode(torch.as_tensor(self.z_real, dtype=_DTYPE))
+
+    def network_weights(self) -> None:
+        """None: there is no network."""
+        return None
+
+    def errors_percent(self) -> dict[str, float]:
+        """{column: the largest difference over the materials between the database and the interpolation at their
+        own coordinates, in % of the column's range}: zero up to rounding, since the interpolation passes
+        through every material."""
+        props = self.material_properties()
+        out = {}
+        for name, a in self.materialAttributes.items():
+            col = self.rawData[:, a["idx"]]
+            span = float(col.max() - col.min()) or 1.0
+            out[name] = 100.0 * float(np.max(np.abs(props[name].numpy() - col))) / span
+        return out
+
+    def reconstruction(self) -> list[dict[str, Any]]:
+        """Each material's every property as the database gives it and as the interpolation gives it back, one
+        dict each, with the same keys as the network's (its value under "network")."""
+        props = self.material_properties()
+        rows = []
+        for i, material in enumerate(self.materialNames):
+            for name, a in self.materialAttributes.items():
+                col = self.rawData[:, a["idx"]]
+                database, mapped = float(col[i]), float(props[name][i])
+                span = float(col.max() - col.min()) or 1.0
+                rows.append({"material": str(material), "property": name, "unit": a["unit"],
+                             "database": database, "network": mapped, "difference": mapped - database,
+                             "percent_of_range": 100.0 * abs(mapped - database) / span})
         return rows
 

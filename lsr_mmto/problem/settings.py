@@ -190,6 +190,10 @@ CORE_SETTINGS = [
     # ---- Material model
     Setting("advanced", "use_continuation", False, "SIMP continuation",
             "Raises the SIMP penalty by 0.25 every 10 iterations during the run.", "Material model"),
+    Setting("advanced", "ordered_simp_stress_exponent", 0.5, "Ordered SIMP stress exponent",
+            "Only for a project whose materials come from the ordered SIMP interpolation (set in a script): how a "
+            "blend of two neighbouring materials is counted when checking failure. Smaller counts a blend as "
+            "closer to failing.", "Material model", reads_latent_points=True),
     # ---- Start and reported design
     Setting("advanced", "z0_init_method", "ORIGIN", "Starting latent point",
             "The material every element starts with: ORIGIN (the middle of the material map), the LIGHTEST or "

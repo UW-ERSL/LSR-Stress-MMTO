@@ -54,12 +54,12 @@ def test_nothing_but_the_material_source_reaches_into_the_network():
 
 
 def test_every_source_gives_what_the_run_reads():
-    """The network, the network pinned to one material, the database's own values and its principal components each
-    give every member of MaterialSource."""
+    """The network, the network pinned to one material, the database's own values, its principal components and
+    the ordered SIMP interpolation each give every member of MaterialSource."""
     from lsr_mmto.materials.encoder import MaterialEncoder
-    from lsr_mmto.materials.material_source import PCAMaterials, PinnedMaterial
+    from lsr_mmto.materials.material_source import OrderedSIMPMaterials, PCAMaterials, PinnedMaterial
     members = [n for n in vars(MaterialSource) if not n.startswith("_")] + list(MaterialSource.__annotations__)
-    for source in (MaterialEncoder, PinnedMaterial, DatabaseMaterials, PCAMaterials):
+    for source in (MaterialEncoder, PinnedMaterial, DatabaseMaterials, PCAMaterials, OrderedSIMPMaterials):
         missing = [n for n in members if not hasattr(source, n) and n not in getattr(source, "__annotations__", {})]
         assert not missing, (source.__name__, missing)
 
@@ -99,6 +99,21 @@ def test_the_principal_components_give_a_flat_database_back():
     z = torch.as_tensor(source.z_real, dtype=torch.float64).clone().requires_grad_(True)
     source.decode(z)["Youngs_Modulus"].sum().backward()
     assert z.grad is not None and torch.any(z.grad != 0)
+
+
+
+def test_ordered_simp_passes_through_every_material():
+    """The ordered SIMP interpolation gives each material of the 6-material database its own density, Young's
+    modulus and yield strength at its own coordinate, and the gradient of a property reaches the coordinates."""
+    from lsr_mmto.materials.material_source import OrderedSIMPMaterials
+    source = OrderedSIMPMaterials(DATABASE + ".xlsx", 0.5)
+    props = source.material_properties()
+    for name, c in source.materialAttributes.items():
+        assert np.allclose(props[name].numpy(), source.rawData[:, c["idx"]], rtol=1e-9), name
+    z = torch.as_tensor(source.z_real, dtype=torch.float64) * 0.9
+    z.requires_grad_(True)
+    source.decode(z)["Yield_Strength"].sum().backward()
+    assert z.grad is not None and torch.all(torch.isfinite(z.grad)) and torch.any(z.grad != 0)
 
 
 LATENT = {"z", "z_real"}                       # the model's latent points, as its code names them
