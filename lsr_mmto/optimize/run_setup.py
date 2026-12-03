@@ -22,6 +22,7 @@ import shutil
 from lsr_mmto.materials.databases import in_shipped_folder, material_display
 from lsr_mmto.pyto_ad_imports import linear_solvers, createFilters
 from lsr_mmto.materials.encoder import MaterialEncoder, NetworkRunCancelled, network_warning
+from lsr_mmto.materials.networks import set_seed
 from lsr_mmto.physics.available_physics import physics_module
 from lsr_mmto.design.latent_penalties import PENALTIES
 from lsr_mmto.optimize.design_model import MMTOModelAD
@@ -160,7 +161,7 @@ def material_source(project: "Project", s: "RunSettings", vae_params: "VAEParams
 
     One database material: DatabaseMaterials, the pinned material (the database's only one when none is pinned)
     for every element, at its database values; no network is read or trained. Otherwise the material network of the database xlsx: read when there is one and
-    s.use_pretrained_vae, else trained and saved; a network further off than s.network_error_warning asks
+    s.use_pretrained_vae, else trained (from the seed s.vae_seed, when set) and saved; a network further off than s.network_error_warning asks
     on_network_error whether to go on (NetworkRunCancelled when it says no). With a pinned material, the
     network pinned to it (PinnedMaterial); else the network itself."""
     from lsr_mmto.materials.material_source import DatabaseMaterials, PinnedMaterial
@@ -197,6 +198,8 @@ def material_source(project: "Project", s: "RunSettings", vae_params: "VAEParams
             shutil.copy2(saveNet, previous)
             print(f"Keeping the network being replaced as {previous}")
         print(f"Training autoencoder and saving to: {saveNet}")
+        if s.vae_seed is not None:                          # the same seed trains the same network
+            set_seed(int(s.vae_seed))
         time_start = time.time()
         matEncoder.trainAutoencoder(
             vae_params.numEpochs,

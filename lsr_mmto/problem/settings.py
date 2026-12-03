@@ -226,6 +226,9 @@ CORE_SETTINGS = [
             "How strongly training keeps the material map compact and smooth.", "VAE"),
     Setting("vae", "numEpochs", FROM_DATABASE, "Max epochs", "Training stops after this many passes at the latest.",
             "VAE", integer=True),
+    Setting("vae", "vae_seed", None, "Training seed",
+            "Fixes the random numbers of the network's training, so training again gives the same network. "
+            "Empty: different each time.", "VAE", integer=True, none_means="different each time"),
 ]
 
 
