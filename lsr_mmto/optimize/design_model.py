@@ -21,6 +21,7 @@ The driver (optimize/optimization_loop.py) combines them: OBJ = J/J0 + w*Pz + ga
 
 PyTO-AD sets torch's default dtype to float64 on import; everything here is float64.
 """
+import time
 from typing import TYPE_CHECKING, Any
 
 import numpy as np
@@ -113,19 +114,26 @@ class MMTOModelAD:
     def evaluate(self, zeta: np.ndarray, beta: float, eta: float, use_heaviside: bool = True,
                  apply_density_filter: bool = True) -> tuple[torch.Tensor, list[torch.Tensor]]:
         """Build the tree at design zeta = [x ; z latent-major], N + N*latentDim numbers in any shape; returns J
-        and the constraint list. Sets x, z, x_phys, props, J, cons, and runs the physics' analyse."""
+        and the constraint list. Sets x, z, x_phys, props, J, cons, and runs the physics' analyse; also seconds,
+        how long each part took: {filter_and_projection, material_decode, finite_element_analysis,
+        objective_and_constraints}."""
         zeta = np.asarray(zeta, dtype=float).ravel()
         N, latentDim = self.N, self.latentDim
         self.x = torch.tensor(zeta[:N], dtype=_DTYPE, requires_grad=True)
         self.z = torch.tensor(zeta[N:].reshape(latentDim, N).T.copy(), dtype=_DTYPE, requires_grad=True)
 
+        t0 = time.perf_counter()
         self.x_phys = self._physical(self.x, beta, eta, use_heaviside, apply_density_filter)
-
+        t1 = time.perf_counter()
         self.props = self.enc.decode(self.z)      # the material source (materials/material_source.py)
+        t2 = time.perf_counter()
         self.physics.analyse(self)              # the solve, and what the physics' quantities read
+        t3 = time.perf_counter()
 
         self.J = self._objective()
         self.cons = [self._constraint(c[0], c[1], c[2], op_of(c)) for c in self.to_params.Constraints]
+        self.seconds = {"filter_and_projection": t1 - t0, "material_decode": t2 - t1,
+                        "finite_element_analysis": t3 - t2, "objective_and_constraints": time.perf_counter() - t3}
         return self.J, self.cons
 
     def physical_density(self, x: np.ndarray, beta: float, eta: float, use_heaviside: bool = True,

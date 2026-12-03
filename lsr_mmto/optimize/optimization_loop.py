@@ -277,10 +277,21 @@ ITERATION_STEPS = [
 def evaluate(state: RunState, zeta: np.ndarray) -> tuple[np.ndarray, np.ndarray, np.ndarray, np.ndarray]:
     """One design through ITERATION_STEPS: (objective, its gradient, constraints, their gradients), the
     objective scaled and with the penalties, the gradients with respect to the optimizer's variables;
-    shapes (1, 1), (n, 1), (m, 1), (m, n). zeta: the n design variables, any shape."""
+    shapes (1, 1), (n, 1), (m, 1), (m, n). zeta: the n design variables, any shape. How long it took is kept
+    in the history, in seconds: each part of the model's evaluate (its seconds), each step, and the whole design.
+
+    Sets state.history (the seconds_ keys, one number each per design)."""
     it = Iteration(zeta)
+    started = time.perf_counter()
+    seconds = {}
     for step in ITERATION_STEPS:
+        step_started = time.perf_counter()
         step(state, it)
+        seconds[f"step_{step.__name__}"] = time.perf_counter() - step_started
+    seconds.update(getattr(state.model, "seconds", {}))
+    seconds["design_total"] = time.perf_counter() - started
+    for name, value in seconds.items():
+        state.history.setdefault(f"seconds_{name}", []).append(float(value))
     return np.array([[float(it.obj)]]), it.grad_obj, it.cons, it.grad_cons
 
 
