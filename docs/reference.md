@@ -173,6 +173,7 @@ Every setting a run takes, under its own name. A new project starts from these v
 | `z_smoothing_disable_after_iter` |  | 250 | The iteration it stops at. |
 | `use_continuation` |  | False | Raises the SIMP penalty by 0.25 every 10 iterations during the run. |
 | `ordered_simp_stress_exponent` |  | 0.5 | Only for a project whose materials come from the ordered SIMP interpolation (set in a script): how a blend of two neighbouring materials is counted when checking failure. Smaller counts a blend as closer to failing. |
+| `dmo_failure_exponent` |  | 0.0 | Only for a project whose materials come from discrete material optimization (set in a script): how a blend of materials is counted when checking failure. Below 0 counts a blend as closer to failing. |
 | `z0_init_method` |  | 'ORIGIN' (one of LIGHTEST, HEAVIEST, ORIGIN, UNIFORM) | The material every element starts with: ORIGIN (the middle of the material map), the LIGHTEST or HEAVIEST material, or UNIFORM (random). |
 | `initial_density` |  | None | The density every element starts the optimization with, from 0 to 1. Empty (None): the volume fraction limit, else 0.5. |
 | `snap_to_real_material` |  | False | In the final design, give each element the nearest real material. |
@@ -835,7 +836,7 @@ p.database = "6Materials_AF_3Attr"
 
 | argument | format | default |
 |---|---|---|
-| `value` | where each element's material properties come from: "network" (the material network, from the database; Multi material in the Materials window) or "one_database_material" (one material of the database, pinned_material, at its database values, with no network; Single material) or "pca" (the database through its principal components, a linear map, in place of the network; a script's choice, not offered in the Materials window) or "ordered_simp" (the ordered SIMP interpolation of the materials sorted by density, in place of the network; a script's choice too) | `'network'` |
+| `value` | where each element's material properties come from: "network" (the material network, from the database; Multi material in the Materials window) or "one_database_material" (one material of the database, pinned_material, at its database values, with no network; Single material) or "pca" (the database through its principal components, a linear map, in place of the network; a script's choice, not offered in the Materials window) or "ordered_simp" (the ordered SIMP interpolation of the materials sorted by density, in place of the network; a script's choice too) or "dmo" (discrete material optimization, one weight per database material in each element, in place of the network; a script's choice too) | `'network'` |
 
 ```python
 p.material_source = "network"
