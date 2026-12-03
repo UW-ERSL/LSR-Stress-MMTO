@@ -834,7 +834,7 @@ p.database = "6Materials_AF_3Attr"
 
 | argument | format | default |
 |---|---|---|
-| `value` | where each element's material properties come from: "network" (the material network, from the database; Multi material in the Materials window) or "one_database_material" (one material of the database, pinned_material, at its database values, with no network; Single material) | `'network'` |
+| `value` | where each element's material properties come from: "network" (the material network, from the database; Multi material in the Materials window) or "one_database_material" (one material of the database, pinned_material, at its database values, with no network; Single material) or "pca" (the database through its principal components, a linear map, in place of the network; a script's choice, not offered in the Materials window) | `'network'` |
 
 ```python
 p.material_source = "network"

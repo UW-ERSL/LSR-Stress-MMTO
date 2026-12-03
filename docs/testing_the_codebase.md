@@ -1,6 +1,6 @@
 # Testing the codebase
 
-Every test of LSR MMTO, folder by folder: what each folder checks, what each file in it checks, and each test in it, 408 in all. Generated from the tests' own docstrings by `python docs/make_generated_docs.py`; do not edit it by hand.
+Every test of LSR MMTO, folder by folder: what each folder checks, what each file in it checks, and each test in it, 409 in all. Generated from the tests' own docstrings by `python docs/make_generated_docs.py`; do not edit it by hand.
 
 Run them all from the repository folder with `python -m pytest tests -q -n 4` (`-n 2` on a computer with less than 16 GB of memory), one folder with `python -m pytest tests/<folder> -q`, or one file with `python -m pytest tests/<folder>/<file> -q`.
 
@@ -673,9 +673,10 @@ Every module of the package lsr_mmto and of the app (gui) imports, so a file mov
 A run gets each element's material properties from its material source (lsr_mmto/materials/material_source.py) and from nothing else: outside the material network's own file and the material source's, no code reaches into the network's decoder. Every source gives what the run reads (MaterialSource), and each decodes as it says: the network inside the torch tree, the database at each element's material's own values.
 
 - `test_nothing_but_the_material_source_reaches_into_the_network`: No file of lsr_mmto or gui, other than the network's own (encoder.py) and the material source's, calls the network's decoder or turns its output into properties itself: each asks its material source's decode.
-- `test_every_source_gives_what_the_run_reads`: The network, the network pinned to one material and the database's own values each give every member of MaterialSource.
+- `test_every_source_gives_what_the_run_reads`: The network, the network pinned to one material, the database's own values and its principal components each give every member of MaterialSource.
 - `test_the_network_decodes_inside_the_tree`: The network's decode gives every column of the database, one value per point, and the gradient of a property reaches the latent points.
 - `test_the_database_decodes_to_each_elements_own_material`: The database's own values: each element gets its material's row, whatever its latent point, and there is no network to save.
+- `test_the_principal_components_give_a_flat_database_back`: The 6-material database lies on a plane once scaled, so its first two principal components give every material back, and the gradient of a property reaches the latent points.
 - `test_every_quantity_and_penalty_says_truly_whether_it_reads_the_latent_points`: A quantity or a penalty whose own function reads the model's latent points (m.z, m.z_real) says so (reads_latent_points), and one that does not says it does not: a single-material project refuses the first kind of quantity, and a run with no latent points leaves out the first kind of penalty, so a wrong word would let a value of no meaning into a run. Read from the names the function's code uses, and the code of every function of LSR MMTO it calls, however deep (reaches_the_latent_points), so a quantity of any physics that reads them through a helper is caught too.
 - `test_the_check_follows_a_function_into_its_helpers`: reaches_the_latent_points finds the latent points read two helpers down, in a lambda, through a module's function, a closure, a partial, a decorator, a callable object and getattr(m, "z"); a quantity's own function that reads none (Mass) gives None.
 
