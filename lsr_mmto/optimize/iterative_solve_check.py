@@ -12,7 +12,9 @@ converge, and the Summary and Compare show it (results/tables.py), so a number f
 taken for a result. PyTO-AD's solve reads one deflation space, the solver's W, and solves a system that does not
 fit it by plain CG, which is not checked; so the solver keeps one space for each size of system (add_space), and a
 physics' solver of another size takes its own with space_for (thermoelastic: the displacement's and the
-temperature's), so every iterative solve is a checked one.
+temperature's), so every iterative solve is a checked one. Every one also solves its coarse system exactly
+(CheckedDeflationSolver._coarse_space), without the 1e-10 PyTO-AD adds to it, which makes DPCG diverge on a
+system whose numbers are small (a U-bracket's).
 
     CheckedDeflationSolver       the deflation solver of a run; .solves: [(step, relative residual, converged)]
     SpaceSolver                  the solver of another of its spaces, keeping the same record (SolveRecord)
@@ -45,7 +47,8 @@ class SolveRecord:
 
 class CheckedDeflationSolver(deflation.DeflationSolver):
     """PyTO-AD's DeflationSolver, which keeps, for every solve, the step it was for, the relative residual of its
-    answer and whether it converged, in the run's record (step and solves read and set it)."""
+    answer and whether it converged, in the run's record (step and solves read and set it), and solves its coarse
+    system exactly (_coarse_space)."""
 
     record: SolveRecord
     spaces: "dict[int, sparse matrix]"            # the deflation spaces besides W, by the size of their system
@@ -81,6 +84,27 @@ class CheckedDeflationSolver(deflation.DeflationSolver):
         self.solves.append((self.step, residual, bool(converged)))
         return x
 
+    def _coarse_space(self, K, W):
+        """PyTO-AD's coarse space ((KW)^T and a solver of E = W^T K W) without the 1e-10 it adds to E's
+        diagonal. This form of DPCG keeps any error of the coarse solve and lets it grow until the solve
+        diverges, faster the worse the system is scaled. A temperature's system on a U-bracket (Dirichlet rows of
+        1 beside entries of 5e-6): a shift of 1e-12 already made it diverge (relative residual about 1e3 after
+        2000 iterations) where the exact E took 71 to 102. The U-bracket's displacement (Young's moduli 100 to
+        200, 245,898 dofs): with the shift, relative residuals of 1e2 to 1e4 from the first iteration on; with
+        the exact E, every solve of the iterations converged and the objectives were the direct solver's to
+        seven digits. E is positive definite when every group has nodes and the field is held somewhere; when it
+        is not (a body held nowhere), PyTO-AD's shifted coarse space is used, and the solve, if it fails, is
+        recorded as not converged."""
+        KW = (K @ W).tocsr()
+        E = W.transpose() @ KW
+        E = ((E + E.transpose()) / 2).tocsc()
+        try:
+            solve = spla.splu(E, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
+                              options={"SymmetricMode": True}).solve
+        except RuntimeError:                      # E singular: "Factor is exactly singular"
+            return super()._coarse_space(K, W)
+        return KW.transpose().tocsr(), solve
+
     def add_space(self, W) -> None:
         """Another deflation space, for systems of W.shape[0] unknowns. Sets self.spaces."""
         self.spaces[W.shape[0]] = W
@@ -98,30 +122,12 @@ class CheckedDeflationSolver(deflation.DeflationSolver):
 
 class SpaceSolver(CheckedDeflationSolver):
     """A checked deflation solver of another of the run's spaces (a temperature's, one value per node), keeping
-    the run's record, whose coarse solve is exact (_coarse_space)."""
+    the run's record."""
 
     def __init__(self, W, record: SolveRecord) -> None:
         super().__init__(record=record)
         self.W = W
 
-    def _coarse_space(self, K, W):
-        """PyTO-AD's coarse space ((KW)^T and a solver of E = W^T K W) without the 1e-10 it adds to E's
-        diagonal. This form of DPCG keeps any error of the coarse solve and lets it grow until the solve
-        diverges, faster the worse the system is scaled; a temperature's system is (Dirichlet rows of 1 beside
-        entries of 5e-6 on a U-bracket), so a shift of 1e-12 already made it diverge (relative residual about
-        1e3 after 2000 iterations) where the exact E took 71 to 102. E is positive definite when every group
-        has nodes (one_value_per_node_space) and the field is held somewhere; when it is not (a body held
-        nowhere), PyTO-AD's shifted coarse space is used, and the solve, if it fails, is recorded as not
-        converged."""
-        KW = (K @ W).tocsr()
-        E = W.transpose() @ KW
-        E = ((E + E.transpose()) / 2).tocsc()
-        try:
-            solve = spla.splu(E, permc_spec="MMD_AT_PLUS_A", diag_pivot_thresh=0.0,
-                              options={"SymmetricMode": True}).solve
-        except RuntimeError:                      # E singular: "Factor is exactly singular"
-            return super()._coarse_space(K, W)
-        return KW.transpose().tocsr(), solve
 
 
 def one_value_per_node_space(dsolver: "deflation.DeflationSolver", mesh) -> "sparse matrix":
