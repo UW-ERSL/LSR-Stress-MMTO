@@ -162,12 +162,13 @@ def material_source(project: "Project", s: "RunSettings", vae_params: "VAEParams
     One database material: DatabaseMaterials, the pinned material (the database's only one when none is pinned)
     for every element, at its database values; no network is read or trained. "pca": PCAMaterials, the database
     through its first vae_params.latentDim principal components; "ordered_simp": OrderedSIMPMaterials, with
-    s.ordered_simp_stress_exponent; no network for either. Otherwise the material network of the database xlsx: read when there is one and
-    s.use_pretrained_vae, else trained (from the seed s.vae_seed, when set) and saved; a network further off than s.network_error_warning asks
-    on_network_error whether to go on (NetworkRunCancelled when it says no). With a pinned material, the
-    network pinned to it (PinnedMaterial); else the network itself."""
-    from lsr_mmto.materials.material_source import (DatabaseMaterials, OrderedSIMPMaterials, PCAMaterials,
-                                                    PinnedMaterial)
+    s.ordered_simp_stress_exponent; "dmo": DMOMaterials, with s.dmo_failure_exponent; no network for any of the
+    three. Otherwise the material network of the database xlsx: read when there is one and s.use_pretrained_vae,
+    else trained (from the seed s.vae_seed, when set) and saved; a network further off than
+    s.network_error_warning asks on_network_error whether to go on (NetworkRunCancelled when it says no). With a
+    pinned material, the network pinned to it (PinnedMaterial); else the network itself."""
+    from lsr_mmto.materials.material_source import (DatabaseMaterials, DMOMaterials, OrderedSIMPMaterials,
+                                                    PCAMaterials, PinnedMaterial)
     if project.material_source == "one_database_material":
         from lsr_mmto.materials.databases import database_table
         names = [str(n) for n in database_table(xlsx)[0]]
@@ -185,6 +186,12 @@ def material_source(project: "Project", s: "RunSettings", vae_params: "VAEParams
         materials = OrderedSIMPMaterials(xlsx, float(s.ordered_simp_stress_exponent))
         print(f"Materials: ordered SIMP interpolation of the materials sorted by density (stress exponent "
               f"{float(s.ordered_simp_stress_exponent):g}); no network")
+        return (materials, torch.as_tensor(materials.z_real, dtype=torch.get_default_dtype()),
+                materials.errors_percent(), saveNet)
+    if project.material_source == "dmo":
+        materials = DMOMaterials(xlsx, float(s.dmo_failure_exponent))
+        print(f"Materials: discrete material optimization, one weight per material (failure exponent "
+              f"{float(s.dmo_failure_exponent):g}); no network")
         return (materials, torch.as_tensor(materials.z_real, dtype=torch.get_default_dtype()),
                 materials.errors_percent(), saveNet)
     matEncoder = MaterialEncoder(vae_params)
