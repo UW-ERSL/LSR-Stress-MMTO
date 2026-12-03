@@ -109,7 +109,8 @@ def test_the_settings_of_the_latent_points_change_nothing_with_one_material():
                "use_dynamic_gamma_scheduling": False, "gamma_plateau_window": 2, "gamma_plateau_tolerance": 0.5,
                "gamma_plateau_earliest_iter": 1, "gamma_ramp_end_margin": 1, "use_z_smoothing": False,
                "z_smoothing_weight": 1.0, "z_smoothing_disable_after_iter": 1, "material_filter_radius": 5.0,
-               "z0_init_method": "UNIFORM", "snap_to_real_material": True}
+               "z0_init_method": "UNIFORM", "snap_to_real_material": True,
+               "ordered_simp_stress_exponent": 0.75}
     assert set(changed) == {s.key for s in SETTINGS if s.reads_latent_points}
     from lsr_mmto.materials.databases import database_table
     for single in (True, False):
