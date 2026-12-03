@@ -581,6 +581,7 @@ The following table lists every setting, organized by its group in the Settings 
 | Latent smoothing | Weight | How strong that smoothing is. |
 | Latent smoothing | Off after iteration | The iteration it stops at. |
 | Material model | SIMP continuation | Raises the SIMP penalty by 0.25 every 10 iterations during the run. |
+| Material model | Ordered SIMP stress exponent | Only for a project whose materials come from the ordered SIMP interpolation (set in a script): how a blend of two neighbouring materials is counted when checking failure. Smaller counts a blend as closer to failing. |
 | Start and reported design | Starting latent point | The material every element starts with: ORIGIN (the middle of the material map), the LIGHTEST or HEAVIEST material, or UNIFORM (random). |
 | Start and reported design | Start density | The density every element starts the optimization with, from 0 to 1. |
 | Start and reported design | Snap to real materials | In the final design, give each element the nearest real material. |
