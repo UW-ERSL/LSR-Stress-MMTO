@@ -227,7 +227,7 @@ The package a script imports (`from lsr_mmto import Project, run`). `pyto_ad_imp
 | `run_plots.py` | design, latent space, convergence, boundary conditions |
 | `tables.py` | run summary and material database tables |
 | `design_3d.py` | 2D panels and 3D voxel renders |
-| `stl_export.py` | a run's design as STL files |
+| `stl_export.py` | a run's design as STL files and a point cloud |
 | `compare.py` | two runs side by side |
 
 ### `data/`

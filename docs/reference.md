@@ -1100,7 +1100,7 @@ mesh = mesh_for(r)
 
 `export(run, mesh, folder, materials=True)`, after `from lsr_mmto.results.stl_export import export`
 
-design.stl (and design_\<material>.stl) into folder, as Export STL in the GUI writes them; returns the Report, whose lines() say what was written and whether each file is closed.
+design.stl, design_points.csv (and design_\<material>.stl) into folder, as Export STL in the GUI writes them; returns the Report, whose lines() say what was written and whether each file is closed.
 
 | argument | format | default |
 |---|---|---|

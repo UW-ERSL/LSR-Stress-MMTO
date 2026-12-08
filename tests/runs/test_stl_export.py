@@ -187,6 +187,28 @@ def test_whole_part_of_an_analysis():
     assert abs(report.whole_volume / report.design_volume - 1) < 0.02
 
 
+def test_point_cloud():
+    """design_points.csv: one row per solid element, its centre and its material by number and name; an
+    empty element is left out, and a name with a comma stays one column."""
+    import csv
+    L = np.zeros((4, 3, 2), int)
+    L[:2], L[2] = 1, 2                                      # 12 elements of one material, 6 of another
+    run, mesh = _design(L)
+    run.material_labels = ["Silicone, soft", "B"]
+    run.solid[0] = False                                    # one element made empty
+    with tempfile.TemporaryDirectory() as d:
+        report = X.export(run, mesh, d)
+        with open(report.points_path, newline="", encoding="utf-8") as f:
+            rows = list(csv.reader(f))
+    assert rows[0] == ["x", "y", "z", "material_index", "material_name"]
+    got = sorted((tuple(float(v) for v in r[:3]), int(r[3]), r[4]) for r in rows[1:])
+    s = run.solid
+    want = sorted((tuple(map(float, c)), int(m), run.material_labels[m])
+                  for c, m in zip(mesh.elem_centers[s], run.material_indices[s]))
+    assert got == want and report.n_points == 17
+    assert "Point cloud: design_points.csv, 17 solid elements" in "\n".join(report.lines())
+
+
 if __name__ == "__main__":
     failed = 0
     for name, fn in [(k, v) for k, v in list(globals().items()) if k.startswith("test_")]:

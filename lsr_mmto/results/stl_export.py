@@ -3,7 +3,7 @@ stl_export.py
 =============
 A run's design as smooth STL files, for printing or for another program.
 
-    export(run, mesh, folder)    writes design.stl and design_<material>.stl into folder,
+    export(run, mesh, folder)    writes design.stl, design_<material>.stl and design_points.csv into folder,
                                  and returns a Report of the checks
     exported(run, folder)        the files an earlier export wrote there, or None
 
@@ -29,6 +29,10 @@ Where two cells of one material meet only along an edge or at a corner (common i
 designs), a cell between them is given that material first (contacts_joined): otherwise the
 surface would not be closed, or two bodies would touch at a point. It changes a few of the fine
 cells, a third of an element each.
+
+design_points.csv, the design as points: one row per solid element (the design made all or nothing,
+run.solid), the x, y, z of its centre in the part's units, and its material (its row in the database,
+counted from 0, and its name). Nothing is smoothed: these are the optimizer's own elements.
 
 Limits, as the tests on shapes with known answers showed: features one element across are
 removed (as by the whole-part recovery at the same width); square corners of thin members
@@ -75,6 +79,8 @@ class Report:
     from_regions: bool = False                  # design.stl is the material regions' outer surface
     pieces: list[Piece] = field(default_factory=list)
     pieces_whole_volume: float = float("nan")   # the per-material set's own outer surface
+    points_path: str = ""                       # design_points.csv
+    n_points: int = 0                           # its rows: the solid elements
 
     @property
     def sum_off(self) -> float:
@@ -96,6 +102,9 @@ class Report:
             out.append(f"The material pieces add up to their whole within {abs(100 * self.sum_off):.2g}%; "
                        + ("all closed." if all(p.closed for p in self.pieces) else
                           "some are not closed: where two materials touch only along an edge"))
+        if self.points_path:
+            out.append(f"Point cloud: {os.path.basename(self.points_path)}, {self.n_points:,} solid elements, "
+                       f"the centre and material of each" + (f", in {unit}" if unit else ""))
         return out
 
 
@@ -283,6 +292,23 @@ def piece_stem(name: str, i: int | np.integer, used: set[str]) -> str:
     return stem
 
 
+def points(run: Run, mesh: HexMesher, path: str) -> int:
+    """design_points.csv at path: one row per solid element, x, y, z (its centre), material_index and
+    material_name. Returns the number of rows."""
+    import csv
+    solid = np.asarray(run.solid, dtype=bool)
+    c = np.asarray(mesh.elem_centers, dtype=float)[solid]
+    mat = np.asarray(run.material_indices, dtype=int)[solid]
+    names = list(run.material_labels)
+    with open(path, "w", newline="", encoding="utf-8") as f:
+        w = csv.writer(f)
+        w.writerow(["x", "y", "z", "material_index", "material_name"])
+        for (x, y, z), m in zip(c, mat):
+            w.writerow([f"{x:.9g}", f"{y:.9g}", f"{z:.9g}", int(m),
+                        names[m] if m < len(names) else f"material {m + 1}"])
+    return int(solid.sum())
+
+
 def exported(run: Run, folder: str) -> tuple[str, list[tuple[int, str]]] | None:
     """The STL files an export of run wrote into folder: (design.stl, [(material index, path)]) for the
     files there, or None when folder holds no design.stl. Each material is matched to its file by the
@@ -302,7 +328,7 @@ def exported(run: Run, folder: str) -> tuple[str, list[tuple[int, str]]] | None:
 
 
 def export(run: Run, mesh: HexMesher, folder: str, materials: bool = True) -> Report:
-    """design.stl (and design_<material>.stl) into folder, as Export STL in the GUI writes them; returns
+    """design.stl, design_points.csv (and design_<material>.stl) into folder, as Export STL in the GUI writes them; returns
     the Report, whose lines() say what was written and whether each file is closed.
 
     run: a Run, from load
@@ -319,6 +345,8 @@ def export(run: Run, mesh: HexMesher, folder: str, materials: bool = True) -> Re
     h3 = float(np.prod(mesh.elem_size))
     report = Report(whole_path=os.path.join(folder, "design.stl"),
                     design_volume=float(np.count_nonzero(run.solid)) * h3)
+    report.points_path = os.path.join(folder, "design_points.csv")
+    report.n_points = points(run, mesh, report.points_path)
     try:
         whole_part(run, mesh).save(report.whole_path)
         t = trimesh.load(report.whole_path, force="mesh")

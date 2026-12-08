@@ -1,6 +1,6 @@
 # Testing the codebase
 
-Every test of LSR MMTO, folder by folder: what each folder checks, what each file in it checks, and each test in it, 411 in all. Generated from the tests' own docstrings by `python docs/make_generated_docs.py`; do not edit it by hand.
+Every test of LSR MMTO, folder by folder: what each folder checks, what each file in it checks, and each test in it, 412 in all. Generated from the tests' own docstrings by `python docs/make_generated_docs.py`; do not edit it by hand.
 
 Run them all from the repository folder with `python -m pytest tests -q -n 4` (`-n 2` on a computer with less than 16 GB of memory), one folder with `python -m pytest tests/<folder> -q`, or one file with `python -m pytest tests/<folder>/<file> -q`.
 
@@ -371,6 +371,7 @@ The per-material STL export (lsr_mmto/results/stl_export.py) on shapes whose ans
 - `test_round_cylinder`: Round cylinder.
 - `test_whole_part_from_the_material_regions`: A plate two elements thick whose void surface cannot be closed (a hole of 6 x 8 elements and a hole of one element two elements from its corner, as in a U-bracket run): design.stl is the material regions' outer surface, closed and near the design's volume, and the report says so. A design whose smooth surface closes keeps it, as written before.
 - `test_whole_part_of_an_analysis`: An analysis has every element solid, so there is no void surface to take away: design.stl is the material regions' outer surface, closed, with the part's volume.
+- `test_point_cloud`: design_points.csv: one row per solid element, its centre and its material by number and name; an empty element is left out, and a name with a comma stays one column.
 - `test_a_design_with_no_material_says_so_and_writes_nothing`: A design with no material anywhere (a run stopped after a few iterations): a plain message, nothing written. VTK's surface of an all-void grid ended the whole program; the export runs in its own process here, so a return of that crash fails this test only.
 
 ## gui

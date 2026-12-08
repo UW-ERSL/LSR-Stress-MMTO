@@ -17,7 +17,7 @@ You always follow the same steps. The buttons on the right side of the window ar
 5. **The objective and the constraints.** Choose what the software should minimize and what limits the design must satisfy. See Formulation, section 8.
 6. **Run.** Press the blue button at the top to start the optimization. You can watch the design develop on the screen as it runs. See Running, section 10.
 7. **The results.** Look at the design, numerical results, and plots from each run. See Results, section 11.
-8. **Export STL.** Export the design as STL files. You get one file for the whole part and a separate file for each material. See section 12.
+8. **Export STL.** Export the design as STL files. You get one file for the whole part, a separate file for each material, and a point cloud of the elements. See section 12.
 
 Settings (section 9) contains the remaining options. For most projects, you can leave them as they are.
 
@@ -712,10 +712,11 @@ Tick two runs and press **Compare**. A Compare window opens with their convergen
 
 **Export STL**, at the top, writes the design shown in the 3D view as STL files, for printing or for CAD. It works on a finished run's design: the last run, or the run shown in Results. It is greyed while the 3D view shows the part, while a run still goes, while two runs are compared, and for a run of another project.
 
-The exported STL files are saved in the run's folder:
+The exported files are saved in the run's folder:
 
 - **design.stl**: the whole part, in one piece, for printing in one material. Faces of your STL the optimization did not touch keep their exact shape. When that smooth surface cannot be closed (a plate only two elements thick can do this, and an analysis has no empty elements to take away), design.stl is built from the material regions instead, the same surface the material files share, and the messages say so.
 - **design_*material*.stl**: one file per material the design uses. Together they make up the part, with no gaps and no overlaps between them.
+- **design_points.csv**: the design as points, for programs that take a point cloud. It has one row for each solid element: the x, y and z of its centre, in the part's units, and its material (its number in the database, counted from 0, and its name). It is not smoothed. It is the design exactly as the optimization made it, after each element was made material or empty.
 
 The exported files have smoothed surfaces, so the individual mesh elements do not appear as staircase-shaped steps. Smoothing cannot add detail finer than the mesh: features one element across are dropped, and square corners come out rounded. For a part to print, run on a finer mesh.
 
