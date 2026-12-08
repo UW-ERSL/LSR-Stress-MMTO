@@ -2805,9 +2805,19 @@ class MMTOWindow(MainWindow):
         self.plotter.render()
         return len(nodes)
 
+    def _material_colour(self, name):
+        """The database colour of the material named name, or the keep-solid grey when it cannot be read."""
+        try:
+            from lsr_mmto.materials.databases import database_table, material_display
+            xlsx = self.project.database_paths()[0]
+            return material_display(xlsx)[0][[str(n) for n in database_table(xlsx)[0]].index(str(name))]
+        except Exception:                                           # noqa: BLE001
+            return KEEP_COLOUR
+
     def draw_supports_and_loads(self):
         """Every region on the run's mesh: supports blue, loads red with their arrows, other regions
-        orange, keep-solid elements grey. Returns (report lines, {region: node count})."""
+        orange, keep-solid elements grey, fixed-material elements in their material's colour. Returns (report
+        lines, {region: node count})."""
         from lsr_mmto.problem.boundary_conditions import BC_KINDS
         from .draw_design import _blocks
         p, mesh = self.project, self.preview_mesh()
@@ -2832,6 +2842,14 @@ class MMTOWindow(MainWindow):
                     self.plotter.add_mesh(blocks, color=KEEP_COLOUR, pickable=False, name=f"mmto_keep_{name}")
                     kept.append(np.asarray(elems, dtype=int))
                 lines.append(f"Keep solid {name}: {len(elems)} elements")
+            if name in p.fixed_materials:                          # in its material's colour, unless kept solid
+                elems = p.evaluate(name, mesh, "elements")
+                if len(elems) and name not in p.keep_solid_names:
+                    blocks = _blocks(centres[elems], np.asarray(mesh.elem_size, dtype=float), {})
+                    self.plotter.add_mesh(blocks, color=self._material_colour(p.fixed_materials[name]),
+                                          pickable=False, name=f"mmto_fixed_{name}")
+                    kept.append(np.asarray(elems, dtype=int))
+                lines.append(f"Material of {name}: {p.fixed_materials[name]}, {len(elems)} elements")
             if len(nodes) == 0:
                 lines.append(f"<span style='color:#b00000'>{name} has no nodes on this mesh</span>")
         self.draw_run_mesh(mesh, np.concatenate(kept) if kept else ())

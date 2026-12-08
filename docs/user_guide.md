@@ -314,7 +314,7 @@ Open **Supports and loads** from the buttons on the right of the window. The pan
 
 - **Add**, to put a new support or load on the part, and **Preview** and **Clear**.
 - A list of the supports and loads, with their **Type**, **Where** (the selection they act on) and **Value**. Double-click one to change it. **Delete** removes the one you clicked.
-- **Selections**, closed at first. Click it to see every selection of the project, with its **Name**, its **Type**, and a **Keep solid** tick.
+- **Selections**, closed at first. Click it to see every selection of the project, with its **Name**, its **Type**, a **Keep solid** tick and a **Material** list.
 
 Your changes are applied to the project immediately. Use File > Save to keep them.
 
@@ -430,6 +430,8 @@ The units show beside each field, from the project's units (for example N and MP
 Tick **Keep solid** next to a selection, under Selections, and those elements stay fully solid for the whole run, whatever the optimization does elsewhere. Use it for the places the part must keep whatever happens: where bolts go, where it is clamped, a mounting face.
 
 You can mark a selection to remain solid even if no support or load acts on that selection.
+
+**Material**, next to Keep solid, fixes the material of a selection. Choose one of the database's materials, and those elements stay that material for the whole run. The optimization still decides whether they are solid or empty, so tick Keep solid too if they must stay solid. **Any** leaves the material to the optimization. The list is greyed when every element is one material (Single material, or Fix every element to). With the material network, the elements get the material as the network gives it. The preview shows them in the material's colour.
 
 ### 7.7 The preview
 

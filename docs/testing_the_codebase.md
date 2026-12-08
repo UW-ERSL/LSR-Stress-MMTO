@@ -1,6 +1,6 @@
 # Testing the codebase
 
-Every test of LSR MMTO, folder by folder: what each folder checks, what each file in it checks, and each test in it, 415 in all. Generated from the tests' own docstrings by `python docs/make_generated_docs.py`; do not edit it by hand.
+Every test of LSR MMTO, folder by folder: what each folder checks, what each file in it checks, and each test in it, 416 in all. Generated from the tests' own docstrings by `python docs/make_generated_docs.py`; do not edit it by hand.
 
 Run them all from the repository folder with `python -m pytest tests -q -n 4` (`-n 2` on a computer with less than 16 GB of memory), one folder with `python -m pytest tests/<folder> -q`, or one file with `python -m pytest tests/<folder>/<file> -q`.
 
@@ -483,6 +483,7 @@ The LSR MMTO window, off-screen: the names it takes from PyTO-AD exist; each pro
 - `test_enter_previews`: Enter in the Selection form and in the support or load form checks what was typed and shows it on the part; the window stays open, a mistake shows in its message line; only OK saves and closes.
 - `test_pages`: Forms opened from Supports and loads are pages of its strip, one at a time: Enter by hand, then New selection over it; OK goes back one page each time. Combined selections follow their parts by name.
 - `test_keep_solid_on_picked_faces`: Keep solid on a selection that picks nodes only (rows, picked faces): the elements touching it.
+- `test_fixed_material_in_selections`: The Selections table's Material list fixes a selection's material (Project.fix_material): choosing one sets it, Delete then refuses the selection, the preview draws its elements and says how many; Any frees it. With every element one material the list is greyed, and its tip says why.
 - `test_outline_one_row_measure`: A selection's shape is drawn with its nodes; clicking a row shows only that one; Measure gives the distance between two clicks; the mouse lookup never runs while a button is held or one is running.
 - `test_a_run_whose_solver_did_not_converge_says_so_in_red`: When a run ends with solves that did not converge, Current run says so in red under its status line, one line each (tables.solver_warning), and the messages panel says it too; a run whose solves all converged, or one that could not be read, adds nothing.
 - `test_run`: Run: a real short optimization from the strip; live plot and design; results in a folder of its own with the tabs at the end; Stop ends a run early and keeps its design; nothing closes mid-run.

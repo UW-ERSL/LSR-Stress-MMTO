@@ -200,11 +200,12 @@ def type_fields(cls):
 
 
 def used_by(project, name):
-    """What uses the region: its supports and loads, and keep solid."""
+    """What uses the region: its supports and loads, keep solid and its fixed material."""
     from lsr_mmto.problem import selections as S
     out = [f"{bc_name(bc['kind'])} {i}" for i, bc in enumerate(project.bcs, 1) if bc.get("on") == name]
     out += [f"combined selection {k}" for k, s in project.selections.items() if name in S.names_in(s)]
-    return out + (["keep solid"] if name in project.keep_solid_names else [])
+    return out + (["keep solid"] if name in project.keep_solid_names else []) \
+        + (["its fixed material"] if name in project.fixed_materials else [])
 
 
 def enter_previews(buttons, preview):
@@ -1126,14 +1127,14 @@ class SupportsPanel(QtWidgets.QDialog):
         places_row.addWidget(Info(PLACES_HELP))
         places_row.addStretch()
         layout.addLayout(places_row)
-        self.regions = QtWidgets.QTableWidget(0, 3)
-        self.regions.setHorizontalHeaderLabels(["Name", "Type", "Keep solid"])
+        self.regions = QtWidgets.QTableWidget(0, 4)
+        self.regions.setHorizontalHeaderLabels(["Name", "Type", "Keep solid", "Material"])
         self.regions.verticalHeader().setVisible(False)
         self.regions.setToolTip("Double-click a selection to edit or rename it")
         self.regions.setSelectionBehavior(QtWidgets.QAbstractItemView.SelectRows)
         self.regions.setSelectionMode(QtWidgets.QAbstractItemView.SingleSelection)
         self.regions.setEditTriggers(QtWidgets.QAbstractItemView.NoEditTriggers)
-        for c in range(3):
+        for c in range(4):
             self.regions.horizontalHeader().setSectionResizeMode(
                 c, QtWidgets.QHeaderView.Stretch if c == 1 else QtWidgets.QHeaderView.ResizeToContents)
         self.regions.doubleClicked.connect(lambda _: self.edit_region())
@@ -1227,6 +1228,12 @@ class SupportsPanel(QtWidgets.QDialog):
     def refresh(self):
         p = self.project
         names = list(p.selections)
+        try:
+            from lsr_mmto.materials.databases import database_table, material_display
+            xlsx = p.database_paths()[0]
+            materials = list(zip([str(n) for n in database_table(xlsx)[0]], material_display(xlsx)[1]))
+        except Exception:                                           # noqa: BLE001  no database yet
+            materials = []
         self.regions.setRowCount(len(names))
         for r, name in enumerate(names):
             self.regions.setItem(r, 0, QtWidgets.QTableWidgetItem(name))
@@ -1243,6 +1250,19 @@ class SupportsPanel(QtWidgets.QDialog):
             centred.setContentsMargins(0, 0, 0, 0)
             centred.addWidget(keep, alignment=QtCore.Qt.AlignCenter)
             self.regions.setCellWidget(r, 2, cell)
+            choose = QtWidgets.QComboBox()
+            choose.addItem("Any", None)
+            for n, label in materials:
+                choose.addItem(label, n)
+            fixed = p.fixed_materials.get(name)
+            if fixed is not None and choose.findData(fixed) < 0:
+                choose.addItem(fixed, fixed)
+            choose.setCurrentIndex(max(choose.findData(fixed), 0) if fixed is not None else 0)
+            choose.setEnabled(bool(materials) and not p.single_material())
+            choose.setToolTip("Fix the material of this selection: the optimization still chooses its density"
+                              if choose.isEnabled() else "Needs a database of several materials and Multi material")
+            choose.currentIndexChanged.connect(lambda i, n=name, c=choose: self.set_fixed_material(n, c.itemData(i)))
+            self.regions.setCellWidget(r, 3, choose)
         self.places_header.setText(f"Selections ({len(names)})")
         self.empty.setVisible(not p.bcs)
         self.bcs.setVisible(bool(p.bcs))
@@ -1326,6 +1346,10 @@ class SupportsPanel(QtWidgets.QDialog):
             p.keep_solid_names.append(name)
         elif not on and name in p.keep_solid_names:
             p.keep_solid_names.remove(name)
+        self.after_change()
+
+    def set_fixed_material(self, name, material):
+        self.project.fix_material(name, material)                   # None (Any): the material free again
         self.after_change()
 
     # ------------------------------------------------------------------ supports and loads

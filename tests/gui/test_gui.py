@@ -2095,6 +2095,34 @@ def test_keep_solid_on_picked_faces():
         assert [n for n in w.plotter.actors if str(n).startswith("mmto_keep_")]
 
 
+def test_fixed_material_in_selections():
+    """The Selections table's Material list fixes a selection's material (Project.fix_material): choosing one
+    sets it, Delete then refuses the selection, the preview draws its elements and says how many; Any frees it.
+    With every element one material the list is greyed, and its tip says why."""
+    with scratch() as d:
+        w = opened("L-bracket", d)
+        w.show()
+        panel = w.open_supports_and_loads_panel()
+        row = list(w.project.selections).index("corner")
+        choose = panel.regions.cellWidget(row, 3)
+        assert choose.isEnabled() and choose.currentText() == "Any" and choose.count() == 4
+        choose.setCurrentIndex(choose.findData("Mat2_Blue"))
+        assert w.project.fixed_materials == {"corner": "Mat2_Blue"} and w.is_dirty()
+        with answers():
+            assert not panel.delete_region("corner") and "corner" in w.project.selections
+        lines, _ = w.draw_supports_and_loads()
+        assert "mmto_fixed_corner" in w.plotter.actors
+        assert any(line.startswith("Material of corner: Mat2_Blue, ") for line in lines), lines
+        choose = panel.regions.cellWidget(row, 3)                             # the table was refilled
+        assert choose.currentData() == "Mat2_Blue"
+        choose.setCurrentIndex(0)
+        assert w.project.fixed_materials == {}
+        w.project.pinned_material = "Mat1_Red"                                # every element one material
+        panel.refresh()
+        choose = panel.regions.cellWidget(row, 3)
+        assert not choose.isEnabled() and "Multi material" in choose.toolTip()
+
+
 def test_outline_one_row_measure():
     """A selection's shape is drawn with its nodes; clicking a row shows only that one; Measure gives the
     distance between two clicks; the mouse lookup never runs while a button is held or one is running."""
