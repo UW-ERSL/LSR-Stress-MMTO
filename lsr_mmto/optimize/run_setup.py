@@ -390,6 +390,7 @@ def setup(*, s: "RunSettings", project: "Project", save_dir: str, verbose: bool,
         raise ValueError(f"Unknown s.z0_init_method: {s.z0_init_method}")
 
     zeta0 = np.concatenate((d0, z0), axis=0).reshape(-1, 1)
+    zeta0 = ad_model.fixed_design(zeta0)          # each element of a fixed material starts at its material
 
     lowerBound = np.zeros(num_design_var, dtype=float).reshape(-1, 1)
     upperBound = np.ones(num_design_var, dtype=float).reshape(-1, 1)

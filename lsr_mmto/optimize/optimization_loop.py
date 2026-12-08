@@ -114,10 +114,11 @@ def analyse_design(state: RunState, it: Iteration) -> None:
     material properties, the physics' solve and quantities, in one torch tree; then the design's log
     and the physics' own per-iteration diagnostics, appended to the history.
 
-    Reads it.zeta, state.beta, state.iteration. Sets it.zeta (flattened), it.z, it.J_t, it.cons_t,
+    Reads it.zeta, state.beta, state.iteration. Sets it.zeta (flattened, each element of a fixed material at its
+    material), it.z, it.J_t, it.cons_t,
     it.x_phys; the model's tree (MMTOModelAD.evaluate)."""
     s, to_params, model = state.s, state.to_params, state.model
-    it.zeta = np.asarray(it.zeta).flatten()
+    it.zeta = model.fixed_design(np.asarray(it.zeta).flatten())
     it.z = it.zeta[state.num_elems:].reshape(state.latent_dim, state.num_elems).T   # element-major (N, latentDim)
     it.J_t, it.cons_t = model.evaluate(it.zeta, state.beta, s.eta_proj,
                                        use_heaviside=to_params.HeavisideProjection,
@@ -323,6 +324,7 @@ def optimize(state: RunState) -> None:
             f"over their limit: " + "; ".join(over) + ". A constraint many times over its limit at the start "
             "usually cannot be met from the starting design: check the limit and its unit. "
             f"(The optimizer's own error: {type(e).__name__}: {e})") from e
+    zetaOptimal = state.model.fixed_design(zetaOptimal)       # as the model evaluated it
     tEnd = time.time()
     print(f"Total optimization time: {tEnd - tStart:.2f} seconds")
     from lsr_mmto.optimize.save_results import run_record

@@ -49,7 +49,8 @@ class MMTOModelAD:
     """The optimization callback's differentiable model, one torch tree per MMA iteration.
 
         x (raw MMA density) -> density filter -> Heaviside -> x_phys (1 at the elements to keep solid)
-        z (latents)         -> material source -> props (every property the database has; the VAE decoder,
+        z (latents; each element of a fixed material at its material)
+                            -> material source -> props (every property the database has; the VAE decoder,
                                                 or with one material, z empty and props fixed)
         x_phys, props       -> physics.analyse (structural: E, nu -> solve -> u -> von Mises)
         -> objective J, constraints, and the penalties (Pz latent smoothing and Dp distance, left out with
@@ -82,7 +83,9 @@ class MMTOModelAD:
     quantity_states: dict[tuple[str, str], dict]   # each formulation entry's state between iterations (run_state)
     # set by evaluate()
     x: torch.Tensor                          # raw density, (N,), a leaf; chain_to_x differentiates to it
-    z: torch.Tensor                          # latents, element-major (N, latentDim), a leaf
+    z_free: torch.Tensor                     # the optimizer's latents, element-major (N, latentDim), a leaf
+    z: torch.Tensor                          # the latents the model uses: z_free with each element of a fixed
+                                             # material at its material (the same tensor when none is fixed)
     x_phys: torch.Tensor                     # filtered and projected density, (N,)
     props: dict[str, torch.Tensor]           # every decoded property, per element, by database column
     J: torch.Tensor                          # objective, a scalar
@@ -103,6 +106,12 @@ class MMTOModelAD:
         self.quantity_states = {}
         keep = to_params.ElemsToKeep
         self.keep = None if keep is None else torch.as_tensor(np.unique(np.asarray(keep, dtype=np.int64)))
+        fixed = getattr(to_params, "ElemsFixedMaterial", None)
+        if fixed is not None and not self.latentDim:
+            raise ValueError("a fixed material needs the materials' latent points; this material source has none")
+        self.fixed = None if fixed is None else torch.as_tensor(np.asarray(fixed, dtype=np.int64))
+        self.fixed_z = None if fixed is None else \
+            self.z_real[torch.as_tensor(np.asarray(to_params.FixedMaterialRows, dtype=np.int64))]
 
     def _physical(self, x: torch.Tensor, beta: float, eta: float, use_heaviside: bool,
                   apply_density_filter: bool) -> torch.Tensor:
@@ -110,6 +119,20 @@ class MMTOModelAD:
         x_filt = density_filter(x, self.H, self.Hs) if apply_density_filter else x
         x_phys = heaviside(x_filt, beta, eta) if use_heaviside else x_filt
         return x_phys if self.keep is None else x_phys.index_fill(0, self.keep, 1.0)
+
+    def _fixed_latents(self, z: torch.Tensor) -> torch.Tensor:
+        """z (N, latentDim) with each element of a fixed material at that material's latent point (a passive
+        element for the material, as keep solid is for the density: Sigmund 2001); its gradient there is 0."""
+        return z if self.fixed is None else z.index_copy(0, self.fixed, self.fixed_z)
+
+    def fixed_design(self, zeta: np.ndarray) -> np.ndarray:
+        """A copy of zeta, [x ; z latent-major] in any shape, with each element of a fixed material at its
+        material: the design the model evaluates, as records and the final analysis keep it."""
+        zeta = np.array(zeta, dtype=float)
+        if self.fixed is not None:
+            z = zeta.reshape(-1)[self.N:].reshape(self.latentDim, self.N)
+            z[:, self.fixed.numpy()] = self.fixed_z.numpy().T
+        return zeta
 
     def evaluate(self, zeta: np.ndarray, beta: float, eta: float, use_heaviside: bool = True,
                  apply_density_filter: bool = True) -> tuple[torch.Tensor, list[torch.Tensor]]:
@@ -120,7 +143,8 @@ class MMTOModelAD:
         zeta = np.asarray(zeta, dtype=float).ravel()
         N, latentDim = self.N, self.latentDim
         self.x = torch.tensor(zeta[:N], dtype=_DTYPE, requires_grad=True)
-        self.z = torch.tensor(zeta[N:].reshape(latentDim, N).T.copy(), dtype=_DTYPE, requires_grad=True)
+        self.z_free = torch.tensor(zeta[N:].reshape(latentDim, N).T.copy(), dtype=_DTYPE, requires_grad=True)
+        self.z = self._fixed_latents(self.z_free)   # each element of a fixed material at its material
 
         t0 = time.perf_counter()
         self.x_phys = self._physical(self.x, beta, eta, use_heaviside, apply_density_filter)
@@ -166,7 +190,7 @@ class MMTOModelAD:
     def grad_phys(self, q: torch.Tensor) -> np.ndarray:
         """dq/d(x_phys, z) as one numpy vector [x (N) ; z latent-major (N*latentDim)], for a scalar q of the last
         evaluate()'s tree; a part q does not depend on is zeros. The tree is kept for further gradients."""
-        g_x, g_z = torch.autograd.grad(q, [self.x_phys, self.z], retain_graph=True, allow_unused=True)
+        g_x, g_z = torch.autograd.grad(q, [self.x_phys, self.z_free], retain_graph=True, allow_unused=True)
         g_x = np.zeros(self.N) if g_x is None else g_x.detach().numpy()
         g_z = np.zeros((self.N, self.latentDim)) if g_z is None else g_z.detach().numpy()
         return np.concatenate([g_x, g_z.T.reshape(-1)])

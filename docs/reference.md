@@ -21,6 +21,7 @@ A project is an LSR MMTO project file (.mmto): the layout of a PyTO-AD project f
 | `database` | a database name in data/databases, or a path to an .xlsx |
 | `material_source` | "network" (Multi material) or "one_database_material" (Single material); missing in older files, which read as "network" |
 | `pinned_material` | with "network", the name of the material every element is fixed to, or null |
+| `fixed_materials` | selection name to the database material its elements are fixed to (fix_material); the optimization still chooses their density |
 | `formulation` | objective and constraints, see Quantities |
 | `settings` | common, advanced and vae, see Settings |
 
@@ -852,6 +853,21 @@ p.material_source = "network"
 
 ```python
 p.pinned_material = None
+```
+
+### p.fix_material
+
+`p.fix_material(selection, material)`
+
+Fixes the material of a selection's elements to one of the database; the optimization still chooses their density (tick Keep solid too for solid). None makes their material free again.
+
+| argument | format | default |
+|---|---|---|
+| `selection` | a selection: its name, or a selection type above (added under a new name) | required |
+| `material` | a database material's name, or None | required |
+
+```python
+p.fix_material("left", "F")
 ```
 
 ### p.network_error

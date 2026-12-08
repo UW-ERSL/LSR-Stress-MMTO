@@ -1,6 +1,6 @@
 # Testing the codebase
 
-Every test of LSR MMTO, folder by folder: what each folder checks, what each file in it checks, and each test in it, 412 in all. Generated from the tests' own docstrings by `python docs/make_generated_docs.py`; do not edit it by hand.
+Every test of LSR MMTO, folder by folder: what each folder checks, what each file in it checks, and each test in it, 415 in all. Generated from the tests' own docstrings by `python docs/make_generated_docs.py`; do not edit it by hand.
 
 Run them all from the repository folder with `python -m pytest tests -q -n 4` (`-n 2` on a computer with less than 16 GB of memory), one folder with `python -m pytest tests/<folder> -q`, or one file with `python -m pytest tests/<folder>/<file> -q`.
 
@@ -283,6 +283,14 @@ The final check at the end of a run (compliance, stresses, failure factor of the
 
 - `test_constant_poissons_ratio_is_used`: Constant poissons ratio is used.
 - `test_poissons_ratio_from_the_network_is_used`: Poissons ratio from the network is used.
+
+### `tests/runs/test_fixed_material.py`
+
+A selection fixed to one database material (Project.fix_material): the project keeps it through save, load and its script, and validate and build refuse what cannot run. In the model its elements decode to that material and the gradient at their latent variables is 0, so the optimizer never moves them; a short run keeps the material there at every iteration and in the design it hands to the final analysis.
+
+- `test_the_project_keeps_and_checks_it`: Save and load, and the project script, keep the fixed material; validate reports an unknown selection, a material the database does not have and a single-material design; build refuses an element fixed to two materials, and gives each element of the region its material's database row.
+- `test_the_model_decodes_it_and_never_moves_it`: At a random design the region decodes to the material's own properties, the record's design holds its latent point, and the objective's gradient at the region's latent variables is exactly 0 (and not elsewhere).
+- `test_a_run_keeps_the_material_in_the_region`: A 4-iteration run: every iteration the window hears material F in every element of the region, and the design handed to the final analysis has F's latent point there.
 
 ### `tests/runs/test_no_latent_points.py`
 

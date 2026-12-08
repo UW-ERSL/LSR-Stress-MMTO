@@ -40,13 +40,15 @@ SECTIONS = [
     ("material_source", "\"network\" (Multi material) or \"one_database_material\" (Single material); missing in "
                         "older files, which read as \"network\""),
     ("pinned_material", "with \"network\", the name of the material every element is fixed to, or null"),
+    ("fixed_materials", "selection name to the database material its elements are fixed to (fix_material); the "
+                        "optimization still chooses their density"),
     ("formulation", "objective and constraints, see Quantities"),
     ("settings", "common, advanced and vae, see Settings"),
 ]
 
 
 PROJECT_CALLS = ("Project", "units", "comment", "physics", "add_selection", "mesh", "part_warnings", "evaluate", "add_bc",
-                 "keep_solid", "database", "material_source", "pinned_material",
+                 "keep_solid", "database", "material_source", "pinned_material", "fix_material",
                  "network_error", "vae_check", "network_check", "confirm_network", "objective",
                  "constraint", "settings", "warnings",
                  "save", "save_as_script", "load")                  # Project's calls, in the order a script uses them

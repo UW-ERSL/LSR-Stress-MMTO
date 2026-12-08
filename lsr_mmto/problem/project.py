@@ -233,6 +233,7 @@ class Project:
     _database: str | None                       # a shipped database's name or a path, behind the database property
     material_source: str                        # one of MATERIAL_SOURCES
     pinned_material: str | None                 # a material's name, or None: see the docstring
+    fixed_materials: dict[str, str]             # {selection name: database material name}: fix_material
     formulation: dict[str, Any]                 # {"objective": {"expression", "sense"} or None, "constraints": [...]}
     settings: dict[str, dict[str, Any]]         # {section: {key: value}}
     _gui: dict[str, Any]                        # everything else in the file, kept for the GUI
@@ -261,7 +262,8 @@ class Project:
         self._database = None
         self.material_source = "network"        # or "one_database_material": see the docstring
         self.pinned_material = None             # None, or the material every element is: see the docstring
-        self.formulation = {"objective": None, "constraints": []}
+        self.fixed_materials = {}               # selection name -> the material its elements are fixed to
+        self.formulation ={"objective": None, "constraints": []}
         self.settings = {k: dict(v) for k, v in DEFAULT_SETTINGS.items()}
         self._gui = {}                          # everything else in the file, kept for the GUI
         self._from_record = False
@@ -373,6 +375,7 @@ class Project:
             if bc.get("on") == old:
                 bc["on"] = new
         self.keep_solid_names = [new if n == old else n for n in self.keep_solid_names]
+        self.fixed_materials = {new if k == old else k: v for k, v in self.fixed_materials.items()}
 
     @property
     def keep_support_elements(self) -> bool:
@@ -397,6 +400,20 @@ class Project:
             n = self._on(n, "keep")
             if n not in self.keep_solid_names:
                 self.keep_solid_names.append(n)
+
+    def fix_material(self, selection: "S.Selection | str", material: str | None) -> None:
+        """Fixes the material of a selection's elements to one of the database; the optimization still
+        chooses their density (tick Keep solid too for solid). None makes their material free again.
+
+        selection: a selection: its name, or a selection type above (added under a new name)
+        material: a database material's name, or None
+        Example: p.fix_material("left", "F")
+        """
+        n = self._on(selection, "material")
+        if material is None:
+            self.fixed_materials.pop(n, None)
+        else:
+            self.fixed_materials[n] = str(material)
 
     def objective(self, expression: str, sense: str = "minimize") -> None:
         """What the optimization makes as small as it can.
@@ -582,6 +599,9 @@ class Project:
         for n in self.keep_solid_names:
             if n not in self.selections:
                 errors.append(Problem("supports and loads", f"keep_solid: no selection named {n!r}"))
+        for n in self.fixed_materials:
+            if n not in self.selections:
+                errors.append(Problem("supports and loads", f"fix_material: no selection named {n!r}"))
         for n, sel in self.selections.items():                   # selections inside selections: known, no loops
             try:
                 S.resolved(sel, self.selections, (n,))
@@ -686,6 +706,13 @@ class Project:
         elif self.pinned_material is not None and str(self.pinned_material) not in names:
             out.append(Problem("materials", f"Fix every element to: {self.pinned_material!r} is not in {db}; one "
                                             f"of {', '.join(names)}"))
+        for sel, mat in self.fixed_materials.items():
+            if self.single_material():
+                out.append(Problem("materials", f"Fixed material of {sel}: every element is already one material; "
+                                                f"take the fixed material away"))
+            elif str(mat) not in names:
+                out.append(Problem("materials", f"Fixed material of {sel}: {mat!r} is not in {db}; one of "
+                                                f"{', '.join(names)}"))
         return out
 
     def gui_step_started(self, step: str) -> bool:
@@ -1150,6 +1177,22 @@ class Project:
             mesh.nonDesignElems = keep
             to_params.ElemsToKeep = keep
 
+        # ---- elements of a fixed material
+        to_params.ElemsFixedMaterial = to_params.FixedMaterialRows = None
+        if self.fixed_materials and xlsx is not None:
+            from lsr_mmto.materials.databases import database_table
+            names = [str(n) for n in database_table(xlsx)[0]]
+            elems, rows = [], []
+            for sel, mat in self.fixed_materials.items():
+                e = np.asarray(self.evaluate(sel, mesh, "elements"), dtype=int)
+                elems.append(e)
+                rows.append(np.full(len(e), names.index(str(mat)), dtype=int))
+            pairs = np.unique(np.column_stack([np.concatenate(elems), np.concatenate(rows)]), axis=0)
+            if len(np.unique(pairs[:, 0])) < len(pairs):
+                raise ValueError(f"project {self.name!r}: some elements are in two selections fixed to different "
+                                 f"materials; give each element one material")
+            to_params.ElemsFixedMaterial, to_params.FixedMaterialRows = pairs[:, 0], pairs[:, 1]
+
         mat_prop = mat_lib.create_material_with_defaults(          # placeholder; the VAE gives the real ones
             "CustomMaterial", youngs_modulus=1.0, poissons_ratio=0.3, mass_density=1.0, yield_strength=1.0)
         if verbose:
@@ -1208,6 +1251,7 @@ class Project:
                 "database": self.database,
                 "material_source": self.material_source,
                 "pinned_material": self.pinned_material,
+                "fixed_materials": dict(self.fixed_materials),
                 "formulation": {"objective": self.formulation.get("objective"),
                                 "constraints": [dict(c) for c in self.formulation.get("constraints", [])]},
                 "settings": {k: dict(v) for k, v in self.settings.items()}}
@@ -1329,6 +1373,8 @@ class Project:
         lines.append(f"p.material_source = {self.material_source!r}")     # always, as the physics
         if self.pinned_material is not None:
             lines.append(f"p.pinned_material = {self.pinned_material!r}")
+        for sel, mat in self.fixed_materials.items():
+            lines.append(f"p.fix_material({sel!r}, {mat!r})")
         obj = self.formulation.get("objective")
         if obj or self.formulation.get("constraints"):
             lines += [""] + explained("Objective and constraints", "p.objective, p.constraint and every quantity")
@@ -1402,6 +1448,7 @@ class Project:
         p._database = m.get("database")                    # as saved: its settings stay as they are
         p.material_source = m.get("material_source", "network")    # older files: the network, not pinned
         p.pinned_material = m.get("pinned_material")
+        p.fixed_materials = dict(m.get("fixed_materials") or {})
         f = m.get("formulation") or {}
         p.formulation = {"objective": f.get("objective"), "constraints": list(f.get("constraints", []))}
         stored = m.get("settings") or {}
