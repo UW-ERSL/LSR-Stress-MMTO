@@ -309,6 +309,19 @@ def points(run: Run, mesh: HexMesher, path: str) -> int:
     return int(solid.sum())
 
 
+def exported_points(folder: str) -> tuple[np.ndarray, np.ndarray] | None:
+    """(xyz (n, 3), material (n,), database rows) of the design_points.csv an export wrote into folder, or
+    None when folder has none."""
+    import csv
+    path = os.path.join(folder, "design_points.csv")
+    if not os.path.isfile(path):
+        return None
+    with open(path, newline="", encoding="utf-8") as f:
+        rows = list(csv.reader(f))[1:]
+    return (np.array([[float(v) for v in r[:3]] for r in rows], dtype=float).reshape(-1, 3),
+            np.array([int(r[3]) for r in rows], dtype=int))
+
+
 def exported(run: Run, folder: str) -> tuple[str, list[tuple[int, str]]] | None:
     """The STL files an export of run wrote into folder: (design.stl, [(material index, path)]) for the
     files there, or None when folder holds no design.stl. Each material is matched to its file by the

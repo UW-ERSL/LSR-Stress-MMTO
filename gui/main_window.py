@@ -1338,8 +1338,8 @@ class MMTOWindow(MainWindow):
         self.export_button.setEnabled(shown is not None and not self.exporting)
         self.export_button.setToolTip(
             NO_PROJECT if self.project is None else "Exporting..." if self.exporting else
-            "Write the design shown as smooth STL files into its run's folder: the whole part, and one file "
-            "per material" if shown is not None else "Show a finished run's design to export it")
+            "Write the design shown into its run's folder: smooth STL files of the whole part and of each "
+            "material, and design_points.csv, a point cloud of the elements" if shown is not None else "Show a finished run's design to export it")
         if self.banner.isVisible():
             self.banner.place()
 

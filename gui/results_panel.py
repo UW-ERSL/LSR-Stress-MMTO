@@ -10,7 +10,8 @@ convergence overlaid, their latent spaces side by side and their summaries in co
 designs side by side on the 3D view, each on its own mesh.
 
 Each run folder holds what showing it needs: the run's record and a copy of the project that
-ran, and the STL files once Export STL has written them (Show: Smooth (exported) draws those). Nothing
+ran, and the STL files and the point cloud once Export STL has written them (Show: Smooth (exported) and
+Points (exported) draw those). Nothing
 here changes the project open in the window.
 
 An analysis (Analyse, beside Run) is listed among the runs as "Analysis: <material>"; one not saved is
@@ -28,7 +29,7 @@ from .run_panel import ask_delete_run, open_folder, plot_canvas, result_tabs, su
 RESULTS_HELP = ("Each run of the project is listed here, newest first. Click one to see its design on the part "
                 "and its convergence, latent space and summary in the tabs.\n\nShow chooses what the part shows: "
                 "each element's material, its density, {results}only which elements are solid, or the smooth STL "
-                "files Export STL wrote for the run.\n\n"
+                "files and the point cloud Export STL wrote for the run.\n\n"
                 "Tick two runs and press Compare to see them side by side. Open other results... shows a run "
                 "from anywhere, another project's too; it changes nothing in your project.\n\n"
                 "An analysis (Analyse, at the top) is listed as Analysis: and its material. One not saved is "
@@ -42,17 +43,21 @@ def results_help(project):
 
 
 OTHER = "Other: "
-STL_HELP = ("Export STL, at the top, writes the design shown as two kinds of smooth STL into the run's folder.\n\n"
+STL_HELP = ("Export STL, at the top, writes the design shown into the run's folder: two kinds of smooth STL and a "
+            "point cloud.\n\n"
             "design.stl is the whole part, for printing in one material. Faces the optimization did not touch keep "
             "their exact shape from your STL.\n\n"
             "design_<material>.stl is one file per material the design uses. Together they make up the part, with "
             "no gaps and no overlaps between them.\n\n"
+            "design_points.csv is the design as points: one row per solid element, the x, y, z of its centre and "
+            "its material (number and name). It is not smoothed.\n\n"
             "Smoothing removes the staircase of the elements, but it cannot add detail finer than the mesh: "
             "features one element across are dropped and square corners round off. For a part to print, run on a "
             "finer mesh. The check written after each export says whether every file is closed and how its "
             "volume compares with the design.\n\n"
             "Show > Smooth (exported) draws the files of a run that has been exported, each piece in its "
-            "material's colour. Pull the material pieces apart sets them side by side, so each can be seen alone.")
+            "material's colour. Pull the material pieces apart sets them side by side, so each can be seen alone. "
+            "Show > Points (exported) draws design_points.csv, one dot per element in its material's colour.")
 VECTOR_HELP = ("magnitude shows the size at each point, and x, y and z the part along each axis, which can be "
                "below zero. These values belong to the corners of the elements, so the colours blend smoothly over "
                "the faces.\n\n"
@@ -68,6 +73,7 @@ DESIGN_HELP = ("Analyse this design solves the run's design once more, as it wou
                "The analysis is saved in the results, listed as Analysis: design of and the run's date. Compare "
                "shows it beside its run.")
 SMOOTH = "Smooth (exported)"                             # the Show choice of a run's exported STL files
+POINTS = "Points (exported)"                             # the Show choice of a run's exported point cloud
 UNSAVED = "analysis not saved"                           # the list's key of the analysis shown but not saved
 KEEP_RUNS = 2                                                   # runs kept loaded (Compare shows two)
 NO_HISTORY = "An analysis is one solve of the solid part, not an optimization: it has no {}."
@@ -471,7 +477,7 @@ class ResultsWindow(QtWidgets.QDialog):
         (exported), greyed while its folder holds no exported STL; the choice kept when it can still be
         made, Material otherwise."""
         from lsr_mmto.results import stl_export
-        items = list(draw_design.views(*runs)) + ([SMOOTH] if len(runs) == 1 else [])
+        items = list(draw_design.views(*runs)) + ([SMOOTH, POINTS] if len(runs) == 1 else [])
         choice = self.field.currentText()
         self.field.blockSignals(True)
         if [self.field.itemText(i) for i in range(self.field.count())] != items:
@@ -486,6 +492,13 @@ class ResultsWindow(QtWidgets.QDialog):
             smooth.setEnabled(done)
             smooth.setToolTip("" if done else "Export STL first")
             if choice == SMOOTH and not done:
+                choice = "Material"
+            points = self.field.model().item(items.index(POINTS))
+            has = self.current not in (None, UNSAVED) and \
+                os.path.isfile(os.path.join(self.current, "design_points.csv"))
+            points.setEnabled(has)
+            points.setToolTip("" if has else "Export STL first")
+            if choice == POINTS and not has:
                 choice = "Material"
         self.field.setCurrentText(choice if choice in items else "Material")
         self.field.blockSignals(False)
@@ -506,6 +519,9 @@ class ResultsWindow(QtWidgets.QDialog):
         if field == SMOOTH:
             self._vector_controls([], field)
             return self._draw_smooth(run, mine)
+        if field == POINTS:
+            self._vector_controls([], field)
+            return self._draw_points(run, mine)
         component, scale = self._vector_controls([(run, mesh)], field)
         self.window.set_design(lambda w: draw_design.record(w, run, mesh, field, component=component, scale=scale),
                                run=mine)
@@ -565,6 +581,17 @@ class ResultsWindow(QtWidgets.QDialog):
             pieces = [(whole, draw_design.SOLID_COLOUR, "")]
         apart = self.apart.isChecked()
         self.window.set_design(lambda w: draw_design.smooth(w, pieces, apart, absent), wide=apart, run=mine)
+
+    def _draw_points(self, run, mine):
+        """design_points.csv in the run's folder (stl_export.exported_points): one dot per row, in its
+        material's colour, with the legend."""
+        from lsr_mmto.results import stl_export
+        found = stl_export.exported_points(self.current)
+        if found is None:
+            return
+        xyz, material = found
+        self.window.set_design(lambda w: draw_design.points(w, xyz, material, list(run.material_colors),
+                                                            list(run.material_labels)), run=mine)
 
     def analyse_design(self):
         """Analyse this design: the run shown, analysed as built under the project's supports and loads now, in

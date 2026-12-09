@@ -2633,7 +2633,8 @@ def test_results_compare_delete():
         assert [res.tabs.tabText(i) for i in range(res.tabs.count())] == ["Convergence", "Latent space",
                                                                           "Summary"]
         shown = [res.field.itemText(i) for i in range(res.field.count())]
-        assert shown == ["Material", "Density", "Stress", "Displacement", "Solid", "Smooth (exported)"], shown
+        assert shown == ["Material", "Density", "Stress", "Displacement", "Solid", "Smooth (exported)",
+                         "Points (exported)"], shown
         assert not res.field.model().item(5).isEnabled()                      # the views a structural run saved;
         for field in shown[:-1]:                                              # not exported
             res.field.setCurrentText(field)
@@ -2848,11 +2849,12 @@ def test_export_stl():
     """Export STL of the design shown: design.stl and a file per material used, in the run's folder, all closed;
     the pieces add up to their whole. Results' Show list has Smooth (exported), greyed with a tip until the
     run's folder holds the files; after the export it is chosen and the pieces are drawn, and can be pulled
-    apart. What the folder holds decides: a Results panel opened later finds the files, and finds none once
-    they are gone."""
+    apart. Points (exported) is greyed the same way, and after the export draws one dot per row of
+    design_points.csv. What the folder holds decides: a Results panel opened later finds the files, and finds
+    none once they are gone."""
     import trimesh
     from gui import results_panel
-    from gui.results_panel import SMOOTH
+    from gui.results_panel import POINTS, SMOOTH
     with scratch() as d:
         w = opened("L-bracket", d)
         w.show()
@@ -2866,6 +2868,8 @@ def test_export_stl():
         assert res.current == r.save_dir and w.shown_run()[0] == r.save_dir and w.export_button.isEnabled()
         smooth = res.field.model().item(res.field.findText(SMOOTH))
         assert not smooth.isEnabled() and smooth.toolTip() == "Export STL first" and not res.apart.isVisible()
+        points = res.field.model().item(res.field.findText(POINTS))
+        assert not points.isEnabled() and points.toolTip() == "Export STL first"
         assert w.export_stl()                                                 # Export STL, in the top row
         assert _wait(lambda: not w.exporting, 300)
         assert "STL files saved" in w.banner.text() and "Open folder" in w.banner.text()
@@ -2883,6 +2887,10 @@ def test_export_stl():
         res.apart.setChecked(True)
         assert w.view == "design" and any(str(n).startswith("result_smooth") for n in w.plotter.actors)
         assert w.shown_run()[0] == r.save_dir                                 # Export STL works on this view too
+        points = res.field.model().item(res.field.findText(POINTS))
+        assert points.isEnabled()
+        res.field.setCurrentText(POINTS)                                      # the point cloud, one dot per row
+        assert w.plotter.actors["result_points"].mapper.dataset.n_points == report.n_points > 0
         res.close()
         res = results_panel.ResultsWindow(w)                                  # a new panel: the folder decides
         res.select(r.save_dir)

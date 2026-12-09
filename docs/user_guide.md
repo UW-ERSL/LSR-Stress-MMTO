@@ -726,6 +726,8 @@ While it works, a note at the top of the 3D view says it is exporting. When it i
 
 After an export, Results shows the smooth pieces on the part, each in its material's colour: **Show** turns to **Smooth (exported)**. It is there for every run whose folder holds the exported files, also later, and greyed for a run not exported yet. Beside it, tick **Pull the material pieces apart** to set the pieces side by side in a row along x, the largest first, so each can be seen on its own. The legend at the top left names each piece, with its share of the volume.
 
+**Points (exported)** in Show draws the point cloud, one dot per element in its material's colour, so you can see inside the part.
+
 ## 13. View
 
 **View**, in the top row, controls how the part is displayed:

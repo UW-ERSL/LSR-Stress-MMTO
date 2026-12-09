@@ -64,7 +64,7 @@ def _summary_text(tabs):
 def test_a_thermal_project_through_the_window(monkeypatch):
     from gui import database_editor, formulation_panel, main_window as G, materials_panel, run_panel, settings_panel
     from gui import supports_and_loads_panel as SP
-    from gui.results_panel import SMOOTH
+    from gui.results_panel import POINTS, SMOOTH
     from lsr_mmto.problem.project import Project
     from lsr_mmto.results.load_results import load
 
@@ -121,8 +121,8 @@ def test_a_thermal_project_through_the_window(monkeypatch):
 
         res = w.open_results_panel(run_folder)                        # Results: its views
         shown = [res.field.itemText(i) for i in range(res.field.count())]
-        assert shown == ["Material", "Density", "Temperature", "Solid", SMOOTH], shown
-        for view in shown[:-1]:
+        assert shown == ["Material", "Density", "Temperature", "Solid", SMOOTH, POINTS], shown
+        for view in shown[:-2]:
             res.field.setCurrentText(view)
             assert "result_design" in w.plotter.actors and w.view == "design", view
             assert not res.component.isVisible() and not res.deformed.isVisible(), view

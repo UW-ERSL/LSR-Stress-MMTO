@@ -6,6 +6,8 @@ An optimized design on the 3D view: one block per element, drawn in place of the
     live(window, mesh, x, material, colours, labels)   while a run goes: density and material
     record(window, run, mesh, field, ...)       a finished run: Material, Density, a result (Stress,
                                                 Displacement) or Solid
+    points(window, xyz, material, colours)      an exported point cloud: one dot per point, in its material's
+                                                colour
     run_mesh(window, run)                       the mesh a saved run was made on, at the size it was run at
 
 A drawing of materials (a run going, the Material view, the smooth pieces) also adds a column to
@@ -286,6 +288,21 @@ def smooth(window, pieces, apart=False, absent=()):
                                    [lab for _, _, lab in meshes] + [lab for _, lab in absent],
                                    [abs(m.volume) for m, _, _ in meshes] + [0.0] * len(absent)))
     return drawn
+
+
+def points(window, xyz, material, colours, labels=()):
+    """A point cloud on the view: one dot per point, in its material's colour, drawn as small balls that do not
+    hide each other. The legend: each material's share of the points."""
+    import pyvista as pv
+    if not len(xyz):
+        return None
+    table = np.array([rgb(c) for c in colours]).astype(np.uint8)
+    m = np.asarray(material, dtype=int) % len(table)
+    cloud = pv.PolyData(np.asarray(xyz, dtype=float))
+    cloud.point_data["rgb"] = table[m]
+    add_legend(window, legend_rows(list(colours), list(labels), np.bincount(m, minlength=len(table))))
+    return window.plotter.add_points(cloud, scalars="rgb", rgb=True, point_size=8, render_points_as_spheres=True,
+                                     pickable=False, name=PREFIX + "points", reset_camera=False)
 
 
 class MeshError(RuntimeError):
